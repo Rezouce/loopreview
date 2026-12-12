@@ -15,6 +15,8 @@ import {
   type Remark,
   type RemarkState,
   type ResponseVerdict,
+  HARMS,
+  REACHES,
   VERIFY,
   VERIFY_CRITERION,
   STATE_LABEL,
@@ -27,7 +29,7 @@ import {
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
 import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
-import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
+import { MAX_SCORE, proofOf, scoreOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 
@@ -55,7 +57,8 @@ export function resultSchema(criteria: CriterionId[]) {
       type: "array",
       items: obj({
         criterion: crit,
-        score: { type: "integer", minimum: 0, maximum: FINDING_MAX },
+        harm: { type: "string", enum: HARMS },
+        reach: { type: "string", enum: REACHES },
         title: { type: "string" },
         detail: { type: "string" },
         fix: { type: "string" },
@@ -63,8 +66,10 @@ export function resultSchema(criteria: CriterionId[]) {
       }),
     },
   };
+  // A reviewer's summary scores come from its findings: verify alone scores its own.
+  const summary = criteria.includes(VERIFY) ? obj({ criterion: crit, score, summary: { type: "string" } }) : obj({ criterion: crit, summary: { type: "string" } });
   return obj({
-    summary: { type: "array", items: obj({ criterion: crit, score, summary: { type: "string" } }) },
+    summary: { type: "array", items: summary },
     ...code,
     context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
     verdicts: {
@@ -324,23 +329,16 @@ export const SENTENCE_WORDS = 25;
 /** How verify scores the items it checks, which are no findings. */
 const VERIFY_SCALE = "8–9: minor. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).";
 
-/** What a criterion's minimum means for the findings a reviewer scores on it. */
-export function minimumSentence(c: Pick<Criterion, "id" | "minimum">): string {
-  const n = c.minimum;
-  if (n > FINDING_MAX) return `Your minimum for ${c.id} is ${n}: every finding you report on it blocks the change, so report only what meets the bar your guide sets. Do not lower a score to be heard.`;
-  if (n <= 0) return `Your minimum for ${c.id} is ${n}: no finding on it blocks the change, each is a nitpick the owner may leave. Do not lower a score to be heard.`;
-  const nitpick = n === FINDING_MAX ? `${n}` : `${n} to ${FINDING_MAX}`;
-  return `Your minimum for ${c.id} is ${n}. Score a finding below ${n} only when it meets the bar your guide sets: it blocks the change. Anything else is a nitpick, scored ${nitpick}, that the owner may leave. Do not lower a score to be heard.`;
-}
-
-/** How a reviewer scores its findings, each against its criterion's minimum. */
-const findingScoring = (crits: Criterion[]) =>
+/** How a reviewer rates its findings: two facts, from which lr derives the score and whether it blocks. */
+const findingScoring = () =>
   section(
-    "How to score",
-    `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is.
-${crits.map((c) => `- ${minimumSentence(c)}`).join("\n")}
-Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do not lower a score without a concrete reason you can state.
-The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open remark, and no higher than your worst finding or than the score of an open remark you keep open (a fix you do not accept, a dispute you disagree with, a remark that still holds).`,
+    "How to rate a finding",
+    `You report only the problems you find, and you give no score: you rate each finding with two facts, and lr derives from them its score and whether it blocks the change. Say what happens, not how much you want it fixed.
+- \`harm\`, what the problem does to who meets it: \`breaks\` (a wrong result, lost or corrupted data, a crash, someone stuck, a leak), \`misleads\` (someone is told something false or led to a wrong step: a message, a doc, a name, a second copy of a rule that will drift), \`slows\` (it works, but costs time or effort: an extra step, a slower path, code harder to change), \`polish\` (wording, style, a comment, looks).
+- \`reach\`, who meets it: \`normal\` (users, in a normal use of what the change touches), \`maintainer\` (no user, but the next developer who reads, changes or tests the code), \`rare\` (only an input outside what the code accepts, such as a malformed file or an agent output that breaks its format; a setup the project does not support; one user running two commands at the same instant; or a problem you suspect but could not show). These are not rare, however seldom they happen: an option or a flow the project documents, the error path of a call that can fail (network, forge, git, disk), and several users acting at once in an app made for several. When unsure, the reach is normal.
+Your guide says how these read for your criteria. Pick the facts as they are: a problem rated lower than it is gets left, one rated higher than it is costs the owner a fix for nothing.
+Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine.
+The summary of each criterion says what keeps it from ${MAX_SCORE}: lr scores it from your findings and the remarks you keep open.`,
   );
 
 /** How verify scores the items it checks. */
@@ -388,8 +386,8 @@ const verdictsAsk = (mine: Remark[]) =>
 function returnSection(crits: Criterion[], context: string, mine: Remark[], language: string): string {
   return section(
     "What to return",
-    `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: below 10, what keeps it from 10; at 10, that there is nothing to say. Not what you read or ran.
-- \`findings\`: each problem you found, one entry each. \`criterion\`, and \`score\` from 0 to ${FINDING_MAX}. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. \`locations\`: the code the finding is about, as ranges of lines, each one a place the reader needs; give no code: lr reads it with git and shows it next to the finding. Each has \`path\` (from the root of the repository), \`line_start\` and \`line_end\` (both required, from 1), \`side\` (\`head\` for the code as it is now, \`base\` for the code before the change, such as lines it removed), \`role\` (\`problem\`: where the defect is; \`context\`: code needed to understand it, such as a caller the change breaks; \`change\`: a place outside the diff that must change too) and \`note\` (one sentence on why this place is shown). A missing test points at the code it should cover. Point outside the diff only when the change makes that code wrong, or when that code must change because of it: a problem that was there before the branch is no finding. An empty list when you found nothing.
+    `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): one or two sentences on the whole change: what keeps it from 10, or that there is nothing to say. Not what you read or ran.
+- \`findings\`: each problem you found, one entry each. \`criterion\`, \`harm\` and \`reach\`, as above. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. \`locations\`: the code the finding is about, as ranges of lines, each one a place the reader needs; give no code: lr reads it with git and shows it next to the finding. Each has \`path\` (from the root of the repository), \`line_start\` and \`line_end\` (both required, from 1), \`side\` (\`head\` for the code as it is now, \`base\` for the code before the change, such as lines it removed), \`role\` (\`problem\`: where the defect is; \`context\`: code needed to understand it, such as a caller the change breaks; \`change\`: a place outside the diff that must change too) and \`note\` (one sentence on why this place is shown). A missing test points at the code it should cover. Point outside the diff only when the change makes that code wrong, or when that code must change because of it: a problem that was there before the branch is no finding. An empty list when you found nothing.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdictsAsk(mine)}
 - \`runs\` and \`unconfirmed\`: empty lists.
@@ -498,7 +496,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     openRemarksSection(mine),
     acceptedSection(remarks.filter((r) => agent.criteria.includes(r.criterion) && r.state === "dispute_accepted")),
     tasksSection(mine),
-    findingScoring(crits),
+    findingScoring(),
     WRITING,
     returnSection(crits, contextAsk(m, items, assignments), mine, m?.language ?? "English"),
     handInSection(agent.criteria, resultFile, submit),
@@ -697,7 +695,7 @@ export function resultIssues(
     if (!summaries) out.push(`no summary for ${c}`);
     if (summaries > 1) out.push(`duplicate summaries for ${c}`);
     // A score below 10 says what keeps it from 10: without it, the owner cannot reach 10.
-    if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary)) out.push(`the ${c} summary scores below 10 and does not say what keeps it from 10`);
+    if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary)) out.push(`the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
     const mute = (r.context ?? []).filter((x) => x.criterion === c && x.score < MAX_SCORE && !x.note).map((x) => x.item);
     if (mute.length) out.push(`${c} scores below 10 without a note saying what keeps them from 10, for manifest items ${list(mute)}`);
     // What the page shows the user: plain, and short.
@@ -711,15 +709,7 @@ export function resultIssues(
     }
     const found = r.findings.filter((x) => x.criterion === c);
     const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, remark: byNumber.get(v.remark) }));
-    const stillOpen = judged.filter(({ v }) => KEEPS_OPEN.includes(v.verdict)).flatMap(({ remark }) => remark ?? []);
-    const problems = [...found, ...stillOpen].map((p) => p.score);
-    if (problems.length && c !== VERIFY) {
-      const worst = Math.min(...problems);
-      for (const s of r.summary.filter((x) => x.criterion === c && x.score > worst))
-        out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or remark you keep open (${worst}): score it no higher than the problems you found allow`);
-    }
     for (const f of found) {
-      if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
       if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
       if (!(f.fix ?? "").trim()) out.push(`the ${c} finding "${f.title}" has no fix: say in one sentence what to do`);
@@ -794,26 +784,24 @@ export function parseResult(
   const codeCriteria = criteria.filter((c) => c !== VERIFY);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
 
-  const summary = arr(r.summary).flatMap((s) => {
-    const score = clampScore(s.score);
-    return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, summary: str(s.summary) }] : [];
-  });
   const findings: Finding[] = [];
   const unreadable: string[] = [];
   const readFinding = (x: unknown): Finding | string[] => {
     if (!x || typeof x !== "object") return ["it is no object"];
     const f = x as Record<string, unknown>;
-    const score = clampScore(f.score);
+    const harm = HARMS.find((h) => h === f.harm);
+    const reach = REACHES.find((x) => x === f.reach);
     const criterion = codeCriteria.find((c) => c === f.criterion);
     const { locations, issues: locationIssues } = readLocations(f.locations, code);
-    if (!criterion || score === null || !str(f.title) || locationIssues.length)
+    if (!criterion || !harm || !reach || !str(f.title) || locationIssues.length)
       return [
         !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
-        score === null && "its score is no number",
+        !harm && `its harm ${JSON.stringify(f.harm)} is none of ${HARMS.join(", ")}`,
+        !reach && `its reach ${JSON.stringify(f.reach)} is none of ${REACHES.join(", ")}`,
         !str(f.title) && "it has no title",
         ...locationIssues,
       ].filter((w): w is string => !!w);
-    return { criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix), locations };
+    return { criterion, harm, reach, score: scoreOf(harm, reach), title: str(f.title), detail: str(f.detail), fix: str(f.fix), locations };
   };
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const read = readFinding(x);
@@ -844,6 +832,14 @@ export function parseResult(
     }
     verdicts.push({ remark: remark.number, criterion: remark.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
+  // A reviewer's score per criterion: its worst finding or remark it keeps open, 10 without one. Verify scores its own.
+  const keptOpen = verdicts.filter((v) => KEEPS_OPEN.includes(v.verdict)).flatMap((v) => byNumber.get(v.remark) ?? []);
+  const scoreFor = (c: CriterionId, given: unknown) =>
+    c === VERIFY ? clampScore(given) : Math.min(MAX_SCORE, ...[...findings, ...keptOpen].filter((x) => x.criterion === c).map((x) => x.score));
+  const summary = arr(r.summary).flatMap((s) => {
+    const score = isCrit(s.criterion) ? scoreFor(s.criterion, s.score) : null;
+    return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, summary: str(s.summary) }] : [];
+  });
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   // The runs of the evidence: verify's only, of the evidence the manifest has.
   const knownEvidence = new Set(criteria.includes(VERIFY) ? (manifest?.evidence.map((x) => x.id) ?? []) : []);
@@ -863,6 +859,6 @@ export function parseResult(
         .filter((x) => departing.has(x)),
     ),
   ];
-  if (!summary.length) throw new Error("The agent's answer has no score.");
+  if (!summary.length) throw new Error("The agent's answer has no summary.");
   return { summary, findings, context: context.filter((c) => !unconfirmed.some((id) => c.item === `decision:${id}`)), verdicts, runs, unconfirmed };
 }

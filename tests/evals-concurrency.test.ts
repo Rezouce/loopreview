@@ -242,7 +242,7 @@ describe("commands that cross each other", () => {
     const moved = evals.get(e.id);
     expect(moved.analysis).toBe(1);
     expect(verifyRuns(latest(moved)).size).toBe(0);
-    expect(overall(latest(moved)).bugs).toBe(2);
+    expect(overall(latest(moved)).bugs).toBe(3);
     expect((await lr("show")).out).toContain("Verify: not run on the latest commit and analysis");
     expect((await lr("show", "--pr")).out).toContain("- ⏳ f of 2 gives 4");
   });
@@ -253,7 +253,7 @@ describe("commands that cross each other", () => {
     const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     analyze(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Other." } } });
-    expect(overall(latest(evals.get(e.id))).bugs).toBe(2);
+    expect(overall(latest(evals.get(e.id))).bugs).toBe(3);
   });
 
   it("stores each analysis's files under names of their own: a later one never writes over an earlier one's", () => {
@@ -353,7 +353,7 @@ describe("what a command reads while others write", () => {
     // A pass hands in between reading the evaluation and reading its events.
     writeFileSync(join(repo.dir, "src", "t.ts"), "");
     const [r] = evals.brief(e.id, () => "lr submit");
-    const result = { ...fakeResult(readFileSync(r!.prompt, "utf8"), ["tests"]), findings: [{ criterion: "tests", score: 3, title: "Untested factor", detail: "No test.", fix: "Test it.", locations: [AT_FACTOR] }], summary: [{ criterion: "tests", score: 3, summary: "No test." }] };
+    const result = { ...fakeResult(readFileSync(r!.prompt, "utf8"), ["tests"]), findings: [{ criterion: "tests", harm: "breaks", reach: "normal", title: "Untested factor", detail: "No test.", fix: "Test it.", locations: [AT_FACTOR] }], summary: [{ criterion: "tests", summary: "No test." }] };
     evals.submit(e.id, r!.agent, JSON.stringify(result));
     expect(evals.remarks(before).map((x) => [x.number, x.criterion])).toEqual([
       [1, "bugs"],

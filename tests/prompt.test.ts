@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CodeSource } from "../src/core/extracts.ts";
 import { featureRepo, NO_CODE, repoCode, type Repo } from "./helpers.ts";
-import { buildPrompt, extractJson, minimumSentence, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderAccepted, resultSchema } from "../src/core/prompt.ts";
+import { buildPrompt, extractJson, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderAccepted, resultSchema } from "../src/core/prompt.ts";
 import { VERIFY_CRITERION, DEFAULT_CRITERIA, weakAgent, type AgentSpec, type EvalFile, type Extract, type Manifest, type Remark, type RemarkState } from "../src/core/model.ts";
 
 /** A manifest as lr stores it: every field present. */
@@ -28,7 +28,7 @@ const files: EvalFile[] = [
 const at = (path: string, line: number): Extract => ({ path, lineStart: line, lineEnd: line, side: "head", role: "problem", note: "Here.", commit: "b".repeat(40), lines: [] });
 /** A remark an earlier pass raised, in a state. */
 const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "Done."): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, minimum: 8, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, harm: "breaks", reach: "normal", blocking: true, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   const raised = { at: "", by: "a1", commit: "a".repeat(40), action: "raised" as const, state: "new" as const, text: r.detail, locations: r.locations };
   const answered = state === "fixed" || state === "disputed" ? [{ at: "", by: "owner", commit: "b".repeat(40), action: `answered_${state}` as const, state, text, locations: [] }] : [];
   return { ...r, state, history: [raised, ...answered] };
@@ -47,15 +47,12 @@ describe("buildPrompt", () => {
     expect(p).toContain("Other agents evaluate security");
     expect(p).toContain("## Your task\n\nHunt for problems in the whole change");
     expect(p).not.toContain("## Your open points");
-    expect(p).toContain("Each finding scores 0 to 9");
-    expect(p).toContain("- Your minimum for bugs is 8. Score a finding below 8 only when it meets the bar your guide sets: it blocks the change. Anything else is a nitpick, scored 8 to 9, that the owner may leave. Do not lower a score to be heard.");
-    expect(p).not.toContain("Your minimum for security");
-    expect(p).not.toContain("5–7: a real problem");
-    expect(minimumSentence({ id: "style", minimum: 9 })).toContain("Anything else is a nitpick, scored 9, that the owner may leave.");
-    expect(minimumSentence({ id: "style", minimum: 0 })).toBe("Your minimum for style is 0: no finding on it blocks the change, each is a nitpick the owner may leave. Do not lower a score to be heard.");
-    expect(buildPrompt(spec, agent(["security", "tests"]), files)).toContain(
-      "Anything else is a nitpick, scored 7 to 9, that the owner may leave. Do not lower a score to be heard.\n- Your minimum for security is 10: every finding you report on it blocks the change, so report only what meets the bar your guide sets.",
-    );
+    // The reviewer gives two facts per finding, never a score, and is not told what blocks.
+    expect(p).toContain("## How to rate a finding\n\nYou report only the problems you find, and you give no score");
+    expect(p).toContain("- `harm`, what the problem does to who meets it: `breaks`");
+    expect(p).toContain("- `reach`, who meets it: `normal`");
+    expect(p).toContain("`criterion`, `harm` and `reach`, as above.");
+    expect(p).not.toMatch(/Your minimum|blocks the change by|scores 0 to 9|5–7: a real problem/);
     expect(p).toContain("Code where you find nothing counts as 10");
     // Each finding comes with a short title and the fix.
     expect(p).toContain("`title`: the problem in a few plain words, eight at most");
@@ -150,14 +147,17 @@ describe("resultSchema", () => {
     const s = resultSchema(["bugs"]) as any;
     expect(s.required).toEqual(["summary", "findings", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties.runs.items.required).toEqual(["evidence", "result", "output", "media"]);
-    expect(s.properties.findings.items.required).toEqual(["criterion", "score", "title", "detail", "fix", "locations"]);
+    expect(s.properties.findings.items.required).toEqual(["criterion", "harm", "reach", "title", "detail", "fix", "locations"]);
+    expect(s.properties.findings.items.properties.harm.enum).toEqual(["breaks", "misleads", "slows", "polish"]);
+    expect(s.properties.findings.items.properties.reach.enum).toEqual(["normal", "maintainer", "rare"]);
     const location = s.properties.findings.items.properties.locations.items;
     expect(location.required).toEqual(["path", "line_start", "line_end", "side", "role", "note"]);
     expect(location.properties.side.enum).toEqual(["head", "base"]);
     expect(location.properties.role.enum).toEqual(["problem", "context", "change"]);
     expect(location.additionalProperties).toBe(false);
     expect(s.properties.verdicts.items.required).toEqual(["remark", "criterion", "verdict", "note", "locations"]);
-    expect(s.properties.findings.items.properties.score.maximum).toBe(9);
+    // lr scores a reviewer's criteria from its findings: its summary has no score.
+    expect(s.properties.summary.items.required).toEqual(["criterion", "summary"]);
     expect(s.properties.findings.items.additionalProperties).toBe(false);
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
   });
@@ -166,6 +166,7 @@ describe("resultSchema", () => {
     const s = resultSchema(["verify"]) as any;
     expect(s.required).toEqual(["summary", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties).not.toHaveProperty("findings");
+    expect(s.properties.summary.items.required).toEqual(["criterion", "score", "summary"]);
   });
 });
 
@@ -265,14 +266,14 @@ describe("parseResult", () => {
   const readOne = (findings: unknown[], verdicts: unknown[] = []) =>
     parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, code, ["bugs"], null, DEFAULT_CRITERIA, fixedRemarks);
 
-  it("keeps the agent's criteria, clamps scores, and reads each finding's locations with their code", () => {
+  it("keeps the agent's criteria, derives the scores from the facts, and reads each finding's locations with their code", () => {
     const r = parseResult(
       {
         summary: [{ criterion: "bugs", score: 12, summary: " ok " }, { criterion: "security", score: 1, summary: "not mine" }],
         findings: [
-          { criterion: "bugs", score: 2, title: "Bad", detail: "d", fix: " Do it right. ", locations: [where({ line_start: 4, line_end: 3 }), where({ path: "C:\\work\\checkout\\src\\a.ts", line_start: 4, line_end: 4, side: "base", role: "context", note: "Before." })] },
-          { criterion: "bugs", score: 4, title: "No test", detail: "", fix: "Test it.", locations: [] },
-          { criterion: "bugs", score: 5, title: "No list", detail: "", fix: "x" },
+          { criterion: "bugs", harm: "breaks", reach: "normal", title: "Bad", detail: "d", fix: " Do it right. ", locations: [where({ line_start: 4, line_end: 3 }), where({ path: "C:\\work\\checkout\\src\\a.ts", line_start: 4, line_end: 4, side: "base", role: "context", note: "Before." })] },
+          { criterion: "bugs", harm: "misleads", reach: "maintainer", title: "No test", detail: "", fix: "Test it.", locations: [] },
+          { criterion: "bugs", harm: "slows", reach: "rare", title: "No list", detail: "", fix: "x" },
         ],
       },
       code,
@@ -280,18 +281,20 @@ describe("parseResult", () => {
       null,
       DEFAULT_CRITERIA,
     );
-    expect(r.summary).toEqual([{ criterion: "bugs", score: 10, summary: "ok" }]);
+    // The score the reviewer gave is not read: its criterion scores as its worst finding.
+    expect(r.summary).toEqual([{ criterion: "bugs", score: 3, summary: "ok" }]);
+    expect(r.findings.map((f) => f.score)).toEqual([3, 6, 8]);
     expect(r.findings.map((f) => [f.title, f.locations.map((l) => [l.path, l.lineStart, l.lineEnd, l.side, l.role, l.lines.map((x) => `${x.t}${x.text}`)])])).toEqual([
       ["Bad", [["src/a.ts", 3, 4, "head", "problem", [" export function f(x: number) {", "-  return x;", "+  return x * 2;"]], ["src/a.ts", 4, 4, "base", "context", ["-  return x;"]]]],
       ["No test", []],
       ["No list", []],
     ]);
-    expect(r.findings[0]).toMatchObject({ criterion: "bugs", score: 2, title: "Bad", detail: "d", fix: "Do it right." });
+    expect(r.findings[0]).toMatchObject({ criterion: "bugs", harm: "breaks", reach: "normal", score: 3, title: "Bad", detail: "d", fix: "Do it right." });
   });
 
   it("refuses a location it cannot read, on a finding or a refused fix, saying which and why", () => {
-    expect(() => readOne([{ criterion: "bugs", score: 2, title: "Bad", fix: "x", locations: [where({ line_start: "4" })] }])).toThrow(`finding 1: location 1: ${notALine("line_start", '"4"')}`);
-    expect(() => readOne([{ criterion: "bugs", score: 2, title: "Bad", fix: "x", locations: [where({ path: "src/nope.ts" })] }])).toThrow(
+    expect(() => readOne([{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Bad", fix: "x", locations: [where({ line_start: "4" })] }])).toThrow(`finding 1: location 1: ${notALine("line_start", '"4"')}`);
+    expect(() => readOne([{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Bad", fix: "x", locations: [where({ path: "src/nope.ts" })] }])).toThrow(
       'finding 1: location 1: "src/nope.ts" is no file of the head: give its path from the root of the repository, as the head names it',
     );
     const refusal = { remark: 1, verdict: "not_fixed", note: "Still.", locations: [where({ line_end: 99 })] };
@@ -315,9 +318,9 @@ describe("parseResult", () => {
   });
 
   it("refuses findings it cannot read, saying which and why", () => {
-    const good = { criterion: "bugs", score: 2, title: "Bad", detail: "", fix: "x", locations: [where()] };
-    expect(() => readOne([good, { ...good, title: "" }, { ...good, criterion: "security", score: "2" }])).toThrow(
-      'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs); its score is no number',
+    const good = { criterion: "bugs", harm: "breaks", reach: "normal", title: "Bad", detail: "", fix: "x", locations: [where()] };
+    expect(() => readOne([good, { ...good, title: "" }, { ...good, criterion: "security", harm: "crashes" }, { ...good, reach: undefined }])).toThrow(
+      'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs); its harm "crashes" is none of breaks, misleads, slows, polish\n- finding 4: its reach undefined is none of normal, maintainer, rare',
     );
   });
 
@@ -325,15 +328,28 @@ describe("parseResult", () => {
     expect(() => parseResult({ summary: [{ criterion: "bugs", score: 9, summary: "" }] }, code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/findings/);
   });
 
-  it("refuses an answer with no score", () => {
-    expect(() => parseResult({ summary: [], findings: [] }, code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/no score/);
+  it("scores each criterion from its worst finding or remark the reviewer keeps open, 10 without one; verify scores its own", () => {
+    const minor = { criterion: "bugs", harm: "polish", reach: "normal", title: "Loose name", detail: "", fix: "Name it total.", locations: [] };
+    const scored = (findings: unknown[], verdicts: unknown[] = []) => readOne(findings, verdicts).summary[0]!.score;
+    expect(scored([minor])).toBe(9);
+    expect(scored([])).toBe(10);
+    const kept = { remark: 1, verdict: "not_fixed", note: "Still.", locations: [where()] };
+    expect(scored([minor], [kept])).toBe(4);
+    expect(scored([minor], [{ ...kept, verdict: "fixed" }])).toBe(9);
+    expect(readOne([], [{ ...kept, verdict: "fixed" }]).summary).toEqual([{ criterion: "bugs", score: 10, summary: "x" }]);
+    const own = parseResult({ summary: [{ criterion: "verify", score: 6, summary: "x" }] }, code, ["verify"], null, DEFAULT_CRITERIA);
+    expect(own.summary).toEqual([{ criterion: "verify", score: 6, summary: "x" }]);
+  });
+
+  it("refuses an answer with no summary", () => {
+    expect(() => parseResult({ summary: [], findings: [] }, code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/no summary/);
     expect(() => parseResult("text", code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/not a JSON object/);
   });
 });
 
 describe("resultIssues", () => {
   it("refuses a finding with no fix, and what a reviewer writes that is too long, has a long sentence, or names a file, an id or a number", () => {
-    const finding = { criterion: "bugs", score: 5, title: "Double counted total", detail: "The total adds the tax twice.", fix: "Add it once.", locations: [at("src/a.ts", 1)] };
+    const finding = { criterion: "bugs", harm: "misleads" as const, reach: "normal" as const, score: 5, title: "Double counted total", detail: "The total adds the tax twice.", fix: "Add it once.", locations: [at("src/a.ts", 1)] };
     const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], findings: [finding], context: [], verdicts: [] };
     expect(resultIssues(ok, ["bugs"])).toEqual([]);
     const bad = {
@@ -342,7 +358,6 @@ describe("resultIssues", () => {
       findings: [
         { ...finding, title: "Total wrong in src/a.ts", fix: "x".repeat(201), detail: "Fix it in src/a.ts. " + "word ".repeat(26) + "end." },
         { ...finding, title: "No test", fix: " " },
-        { ...finding, title: "Fine after all", score: 10 },
       ],
     };
     expect(resultIssues(bad, ["bugs"])).toEqual([
@@ -351,38 +366,12 @@ describe("resultIssues", () => {
       "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",
       "the bugs finding \"No test\" has no fix: say in one sentence what to do",
-      "the bugs finding \"Fine after all\" scores 10: a finding is a problem, scored 0 to 9; drop it when nothing is wrong",
     ]);
   });
 
-  it("takes a minor finding scored 9, and refuses a summary scored above the worst finding of its criterion", () => {
-    const finding = { criterion: "bugs", score: 9, title: "Loose name", detail: "The name is vague.", fix: "Name it total.", locations: [at("src/a.ts", 1)] };
-    const result = (summary: number, scores: number[]) => ({ summary: [{ criterion: "bugs", score: summary, summary: "Some names are vague." }], findings: scores.map((score) => ({ ...finding, score })), context: [], verdicts: [] });
-    expect(resultIssues(result(9, [9]), ["bugs"])).toEqual([]);
-    expect(resultIssues(result(10, []), ["bugs"])).toEqual([]);
-    expect(resultIssues(result(3, [9, 3]), ["bugs"])).toEqual([]);
-    const above = (s: number, worst: number) => `the bugs summary scores ${s}, above your worst bugs finding or remark you keep open (${worst}): score it no higher than the problems you found allow`;
-    expect(resultIssues(result(4, [9, 3]), ["bugs"])).toEqual([above(4, 3)]);
-    expect(resultIssues(result(4, [3]), ["bugs"])).toEqual([above(4, 3)]);
-    expect(resultIssues(result(10, [9]), ["bugs"])).toEqual([above(10, 9)]);
-    expect(resultIssues(result(8, [7, 8]), ["bugs"])).toEqual([above(8, 7)]);
-  });
-
-  it("refuses a summary scored above a remark the reviewer keeps open: a refused fix, a dispute they disagree with, a remark that holds", () => {
-    const remarks = [remark({}, "fixed")];
-    const result = (summary: number) => ({ summary: [{ criterion: "bugs", score: summary, summary: "The total is still wrong." }], findings: [], context: [], verdicts: [{ remark: 1, criterion: "bugs", verdict: "not_fixed" as const, note: "Still adds the tax twice.", locations: [at("src/a.ts", 3)] }] });
-    expect(resultIssues(result(4), ["bugs"], null, [], remarks)).toEqual([]);
-    const above = "the bugs summary scores 10, above your worst bugs finding or remark you keep open (4): score it no higher than the problems you found allow";
-    expect(resultIssues(result(10), ["bugs"], null, [], remarks)).toEqual([above]);
-    expect(resultIssues(result(5), ["bugs"], null, [], remarks)).toEqual([above.replace("scores 10", "scores 5")]);
-    const minorFinding = { criterion: "bugs", score: 9, title: "Loose name", detail: "The name is vague.", fix: "Name it total.", locations: [at("src/a.ts", 1)] };
-    expect(resultIssues({ ...result(9), findings: [minorFinding] }, ["bugs"], null, [], remarks)).toEqual([above.replace("scores 10", "scores 9")]);
-    const disputed = [remark({}, "disputed", "The tax is added once.")];
-    const disagree = (summary: number, verdict: "disagree" | "agree") => ({ ...result(summary), verdicts: [{ remark: 1, criterion: "bugs", verdict, note: "It is added twice." }] });
-    expect(resultIssues(disagree(10, "disagree"), ["bugs"], null, [], disputed)).toEqual([above]);
-    expect(resultIssues(disagree(10, "agree"), ["bugs"], null, [], disputed)).toEqual([]);
-    const holds = { ...result(10), verdicts: [{ remark: 1, criterion: "bugs", verdict: "holds" as const, note: "Still there.", locations: [at("src/a.ts", 3)] }] };
-    expect(resultIssues(holds, ["bugs"], null, [], [remark()])).toEqual([above]);
+  it("asks the summary to say what keeps its criterion from 10", () => {
+    const empty = { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [], context: [], verdicts: [] };
+    expect(resultIssues(empty, ["bugs"])).toEqual(["the bugs summary is empty, though bugs is below 10: say what keeps it from 10"]);
   });
 
   it("lets the summary go back up once the reviewer accepts the fix of a low remark", () => {
@@ -407,7 +396,7 @@ describe("resultIssues", () => {
   });
 
   it("refuses a verify remark kept open while its item scores 10 in the same result", () => {
-    const open = remark({ criterion: "verify", item: "coverage:intent", locations: [], minimum: 10 }, "fixed");
+    const open = remark({ criterion: "verify", item: "coverage:intent", locations: [], harm: null, reach: null }, "fixed");
     const result = (score: number, verdict: "not_fixed" | "fixed") => ({
       summary: [{ criterion: "verify", score, summary: "" }],
       findings: [],

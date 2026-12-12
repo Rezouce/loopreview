@@ -21,11 +21,28 @@ export interface Criterion {
   guide: string;
   /** The kinds of manifest items an agent on this criterion scores (the evidence, the decisions…). */
   judges: ContextKind[];
-  /** A finding scored below it blocks the change; at it or above, it is a nitpick the owner may leave. */
-  minimum: number;
+  /** Which findings block the change, from the facts the reviewer gives; the others are nitpicks the owner may leave. */
+  blocks: BlockRule;
 }
 
-export const DEFAULT_MINIMUM = 8;
+/** What a problem does to who meets it, worst first. */
+export const HARMS = ["breaks", "misleads", "slows", "polish"] as const;
+export type Harm = (typeof HARMS)[number];
+
+/** Who meets a problem. */
+export const REACHES = ["normal", "maintainer", "rare"] as const;
+export type Reach = (typeof REACHES)[number];
+
+/** A finding blocks when its harm and its reach are both listed. */
+export interface BlockRule {
+  harms: Harm[];
+  reaches: Reach[];
+}
+
+export const DEFAULT_BLOCKS: BlockRule = { harms: ["breaks", "misleads"], reaches: ["normal"] };
+const EVERY_FINDING: BlockRule = { harms: [...HARMS], reaches: [...REACHES] };
+const FOR_MAINTAINERS: BlockRule = { harms: ["breaks", "misleads"], reaches: ["normal", "maintainer"] };
+const AT_ANY_REACH: BlockRule = { harms: ["breaks", "misleads"], reaches: [...REACHES] };
 
 /** Verify: LoopReview's own check, apart from the criteria, and run before them. */
 export const VERIFY = "verify";
@@ -43,7 +60,7 @@ export const VERIFY_CRITERION: Criterion = {
   id: VERIFY,
   name: "Verify",
   judges: [...VERIFY_KINDS],
-  minimum: 10,
+  blocks: EVERY_FINDING,
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
 Check only what the branch can show in your checkout: what it does when run. The intent's context helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not score it or ask for proof of it.
@@ -62,7 +79,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     id: "quality",
     name: "Code quality",
     judges: ["file"],
-    minimum: 7,
+    blocks: FOR_MAINTAINERS,
     question: "Is the changed code easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, file by file.
 - Names say what things are; functions do one thing and stay short.
@@ -71,39 +88,39 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - No duplication of code that already exists in the project (search for it).
 - The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
 - Run the project's linters and type checker when it has them.
-- Below 7 only when the code will lead its next maintainer into a bug: two copies of one rule that already differ, a name that says the opposite of what the code does. A comment the code could do without, a name to sharpen, a blank line: 8 or 9.`,
+- Code that will lead its next maintainer into a bug misleads the maintainer: two copies of one rule (a change to one will miss the other), a name that says the opposite of what the code does. A comment the code could do without, a name to sharpen, a blank line: polish.`,
   },
   {
     id: "architecture",
     name: "Architecture",
     judges: ["decision", "diagram", "file"],
-    minimum: 7,
+    blocks: FOR_MAINTAINERS,
     question: "Does the code sit in the right place, with dependencies in the right direction?",
     guide: `Judge where the change puts things, and what depends on what.
 - Learn how the project is organised before judging: its folders, the modules around the change, its design docs and decision records, the manifest's diagrams.
 - Each new piece of code sits in the module whose job it is. A module does not take on a second job.
 - Dependencies follow the project's layers: the core does not import the interface, a library does not import the app. No cycle appears between modules.
-- Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not. A second pattern for one concern scores low.
+- Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not.
 - A module exposes what its callers need, not its internals.
-- Below 7 only for a dependency in the wrong direction or a second pattern for a concern the project already handles. A helper in the wrong module: 8 or 9. Say where the code should go.`,
+- A dependency in the wrong direction, or a second pattern for a concern the project already handles, misleads the maintainer: the next change follows the wrong one. A helper in the wrong module slows them. Say where the code should go.`,
   },
   {
     id: "approach",
     name: "Best approach",
     judges: ["decision", "diagram", "file"],
-    minimum: 7,
+    blocks: FOR_MAINTAINERS,
     question: "Could a simpler way reach the same result?",
     guide: `Ask whether a simpler or more robust way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job. A new dependency must earn its place: could the project's code or an existing dependency do the job?
 - Count the moving parts: each one the change adds must be needed.
 - Could less reach the same result: fewer lines, fewer parts, something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
-- Below 7 only when a clearly better way removes a whole moving part or a class of bugs: name it and what it gains. A shorter way to write the same thing: 8 or 9.`,
+- A clearly better way that removes a whole moving part or a class of bugs: name it and what it gains. The part it removes slows the maintainer, or misleads them when it copies a rule that can drift from the original. A shorter way to write the same thing: polish.`,
   },
   {
     id: "bugs",
     name: "No new bugs",
     judges: ["file"],
-    minimum: 8,
+    blocks: AT_ANY_REACH,
     question: "Does the new code misbehave for some input or failure?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
@@ -111,26 +128,26 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Check conditions and boundaries (off-by-one, inclusive/exclusive), async ordering and races, types and units.
 - Follow each error path: when a call fails, the code reports it, frees what it opened, leaves no half-written state, and exits with the right code.
 - When you suspect a bug, prove it: write a quick test or script in your checkout and run it. Say what you ran and what it printed.
-- Below 8 only when an input or situation the code meets in normal use triggers it: name that input. A case that needs a malformed or unusual input (a typo in an agent's output, a file name with a line break, a path named HEAD) is 8 or 9, even when it truly breaks.`,
+- The reach is normal when an input or situation the code meets in normal use triggers the bug: name it. A case that needs a malformed or unusual input (a typo in an agent's output, a file name with a line break, a path named HEAD), or one user running two commands at the same instant, is rare, even when it truly breaks. A documented option, the error path of a call that can fail, and several users acting at once in an app made for several are normal, however seldom they happen.`,
   },
   {
     id: "regressions",
     name: "No regressions",
     judges: ["file"],
-    minimum: 8,
+    blocks: AT_ANY_REACH,
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
 - Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, check out the base commit in your checkout, detached (git checkout --detach with the commit id your instructions give for the base, not the base branch, whose tip may have moved), install again when its dependencies differ, build, and run it again, to tell a regression from an old failure. Then do the same to come back to the head.
 - Outside: some users are not in the repository, so a search finds none. A changed thing has such users when it is documented (README, help, changelog), exported by the package's entry point, read from outside (command-line arguments, environment variables, configuration files), written to disk or a database and read back later, or served over the network (routes, messages, webhooks). Changing one is a regression unless the request asks for it or the manifest declares it.
 - Stored data: what the base wrote, the new code must still read. A schema or format change needs a migration: check that it loses no data and, when the project undoes migrations, that it can be undone. When the project runs several versions at once during a deploy, check that the base's code still works on the new schema.
 - A removal the request asks for is not a regression; an unasked one is.
-- Below 8 only when something users of the base rely on in normal use breaks: name who and how. What depends on a rare setup (a git option few set, a symlink turned into a file, a file name with a leading space) is 8 or 9. A break the repository's rules accept (its CLAUDE.md, a decision the owner declared) is no finding.`,
+- The reach is normal when users of the base rely on what breaks in normal use: name who and how. What depends on a rare setup (a git option few set, a symlink turned into a file, a file name with a leading space) is rare; an option or a flow the project documents is normal, however seldom used. A break the repository's rules accept (its CLAUDE.md, a decision the owner declared) is no finding.`,
   },
   {
     id: "tests",
     name: "Tested",
     judges: ["file"],
-    minimum: 7,
+    blocks: AT_ANY_REACH,
     question: "Would a test fail if someone broke this change?",
     guide: `Judge the tests, not the code: would they catch this change breaking? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
 - Find the tests of each change by reading: search the test files for the functions, commands and messages the change touches.
@@ -138,13 +155,13 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - A mutation the tests you ran do not catch is a finding: say what you changed, the tests you ran on it, and the test that would catch it. When the owner disputes it by naming a test that catches it, run that test on the mutation.
 - Each behaviour is tested at the right level: logic in unit tests, the wiring between modules in integration tests, a user flow end to end when the project has such tests. A flow tested only through mocks of the project's own modules counts as untested.
 - New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run that test alone.
-- Below 7 only when a surviving mutation in logic that decides what users see or keep (a score, a placement, a refusal) breaks its main path or its error path. A missing edge case, a display detail, a message: 7 to 9. A missing test points at the code it should cover.`,
+- Rate a finding by the bug it would let through: what the surviving mutation does, and who meets it. A mutation in logic that decides what users see or keep (a score, a placement, a refusal), on its main path or its error path, breaks it for normal users. A wrong message or display detail misleads. An edge case only an input outside what the code accepts reaches is rare; a documented option or the error path of a call that can fail is normal. A missing test points at the code it should cover.`,
   },
   {
     id: "security",
     name: "Security",
     judges: ["file"],
-    minimum: 10,
+    blocks: EVERY_FINDING,
     question: "Does the change open a security, privacy or supply-chain risk?",
     guide: `Look at every place where data the code does not control comes in or goes out.
 - Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, unsafe defaults.
@@ -157,40 +174,40 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     id: "performance",
     name: "Performance",
     judges: ["file"],
-    minimum: 7,
+    blocks: { harms: ["breaks", "slows"], reaches: ["normal"] },
     question: "Does the change stay fast and light at realistic sizes?",
     guide: `Find what the change puts on a path that runs often or on large data, and measure it.
 - Estimate the sizes it meets in real use, from the intent's context, the project's fixtures or its docs. When nothing says, assume ten times the test data.
 - Look for work that grows faster than the input: a loop inside a loop, a query or a file read per item, a whole file or table loaded to use part of it, a cache that never empties.
 - Look at what runs at startup or on each request, and at memory, disk and network use, not only time.
 - When you suspect a slowdown, measure it: time the base commit (git checkout --detach with the commit id your instructions give for the base) and the head on the same input in your checkout, installing again when the dependencies differ and building each before you time it. Say what you ran and the numbers.
-- Below 7 only with a measure at a realistic size: say the numbers on base and head. A slowdown you only suspect: 8 or 9.`,
+- A slowdown measured at a realistic size slows normal users: say the numbers on base and head. Work that grows until it fails (memory, disk, a timeout) breaks. A slowdown you only suspect is rare.`,
   },
   {
     id: "ux",
     name: "UX and accessibility",
     judges: ["file"],
-    minimum: 8,
+    blocks: DEFAULT_BLOCKS,
     question: "Can every user understand and use what the change shows them, errors included?",
     guide: `Use what the change shows to people: a screen, a command's output, a message.
 - Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, in dark mode when the project has one, and with empty, long and failing data.
 - Each label, message and output says what happened and what to do next, in the user's words, not the code's. An error message names the problem and the way out.
 - Accessibility: every control is reachable and labelled, focus is visible, contrast meets WCAG AA, images have a text alternative, nothing relies on colour alone.
 - The change behaves like the rest of the interface: same words, same patterns, same place for the same action.
-- Below 8 only when a user is lost, blocked or misled in a normal flow: say who and where. Wording polish, a plural, a message only a malformed agent output can trigger: 8 or 9.`,
+- A user blocked in a normal flow (a control out of reach, a step that fails) is broken; a user lost or led to a wrong step (no next step, a reason shown only on hover, a false message) is misled. Say who and where. Keyboard, touch and screen-reader users are normal users. Wording polish, a plural: polish. A message only a malformed agent output can trigger: rare. A refusal because another user acted first, in an app made for several, is normal.`,
   },
   {
     id: "docs",
     name: "Docs in sync",
     judges: ["file"],
-    minimum: 7,
+    blocks: FOR_MAINTAINERS,
     question: "Do the docs still describe what the code does?",
     guide: `Compare what the docs say with what the code now does.
 - Find every doc that mentions what changed (search by name, flag, command, option): README, help text, docs folder, changelog, glossary, decision records, code comments, examples.
 - Each statement there still holds: names, defaults, steps, outputs, examples. Run an example when you can.
 - A new behaviour that users or the next developer need to know is documented where they would look.
 - The docs the change writes say what the code does, no more: no promised feature, no stale option.
-- Below 7 only when a doc that users or reviewers follow now says something false, or a behaviour they need is documented nowhere. A code comment gone stale, a sentence to complete: 8 or 9. A doc outside the diff is reported with its file.`,
+- A doc that now says something false, or a behaviour its readers need documented nowhere, misleads them: normal users for the README, the help, the skill or the glossary; the maintainer for a code comment or a developer guide. A sentence to complete slows them. A doc outside the diff is reported with its file.`,
   },
 ];
 
@@ -282,6 +299,9 @@ export interface Extract extends Location {
 
 export interface Finding {
   criterion: CriterionId;
+  harm: Harm;
+  reach: Reach;
+  /** Derived from its harm and reach (scoreOf): the reviewer gives no score. */
   score: number;
   /** A short title: the problem in a few words. */
   title: string;
@@ -654,9 +674,13 @@ export interface Remark {
   criterion: CriterionId;
   /** For a verify remark, the manifest item it is about (coverage:intent). */
   item: string | null;
+  /** Derived from its harm and reach; verify's, from the score of its item. */
   score: number;
-  /** Its criterion's minimum, which its colour is read against. */
-  minimum: number;
+  /** What it does and who meets it, as its reviewer said: null on verify's remarks. */
+  harm: Harm | null;
+  reach: Reach | null;
+  /** Whether it blocks the change, by its criterion's rule: verify's always do. */
+  blocking: boolean;
   title: string;
   detail: string;
   fix: string;

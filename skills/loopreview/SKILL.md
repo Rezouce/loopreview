@@ -374,7 +374,7 @@ Only for a tool the request gives a condition to (step 1), and only on the user'
 Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
 
 1. **Check its condition** with `lr show`: verify's score, the scores of the reviewer's criteria,
-   and its remarks to fix (open remarks scored below their criterion's minimum). "No fix left"
+   and its remarks to fix (open remarks their criterion's rule blocks). "No fix left"
    means none of its remarks to fix is open; its minor remarks do not count. When the condition
    is met, this tool's loop is over.
 2. **Stop and ask** when one of its remarks is a dispute it refused: only the user settles it.

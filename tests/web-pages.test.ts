@@ -6,7 +6,7 @@ import { splitHTML } from "../web/split.ts";
 import { pageHead } from "../web/shell.ts";
 import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
-import { VERIFY_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA, HARMS, REACHES } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, Evaluation, Extract, Finding, Remark, RemarkEvent, RemarkState } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
@@ -15,7 +15,7 @@ import { deriveRemarks } from "../src/core/remarks.ts";
 import { statusTone } from "../src/core/html.ts";
 import { remarkPageHTML } from "../src/core/remark-page.ts";
 
-/** An evaluation whose agent a1 on bugs found these. */
+/** An evaluation whose agent a1 on bugs found these: what scores 8 or more is polish, the rest breaks for normal users. */
 const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}): Evaluation =>
   ({
     id: 2,
@@ -31,7 +31,7 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}): 
         submittedAt: "2026-12-07T09:00:00.000Z",
         result: {
           summary: [{ criterion: "bugs", score: 5, summary: "" }],
-          findings: found.map((x) => ({ criterion: "bugs", score: 5, title: "T", detail: "", fix: "", locations: [at("a.ts", 1)], ...x })),
+          findings: found.map((x) => ({ criterion: "bugs", harm: (x.score ?? 5) >= 8 ? "polish" : "breaks", reach: "normal", score: 5, title: "T", detail: "", fix: "", locations: [at("a.ts", 1)], ...x })),
           context: [],
         },
       },
@@ -48,7 +48,7 @@ const step = (by: string, action: RemarkEvent["action"], state: RemarkState, tex
 
 /** A remark on bugs, raised by a1, in a state. */
 const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, minimum: 8, title: "A problem", detail: "Its detail.", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", detail: "Its detail.", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   return { ...r, history: [step("a1", "raised", "new", r.detail), ...history] };
 };
 
@@ -76,10 +76,10 @@ describe("the Review tab", () => {
     expect(["new", "fixed", "disputed", "fix_refused", "dispute_refused", "verified", "dispute_accepted"].map((s) => tone(s as RemarkState))).toEqual(["", "warn", "warn", "bad", "bad", "ok", "ok"]);
   });
 
-  it("colours a remark against its criterion's minimum: a bugs remark at 8 under a minimum of 10 is not green", () => {
-    const strict = DEFAULT_CRITERIA.map((c) => (c.id === "bugs" ? { ...c, minimum: 10 } : c));
+  it("colours a remark by whether its criterion's rule blocks it: a bugs nitpick at 8 is not green where every bugs finding blocks", () => {
+    const strict = DEFAULT_CRITERIA.map((c) => (c.id === "bugs" ? { ...c, blocks: { harms: [...HARMS], reaches: [...REACHES] } } : c));
     const html = review(evaluation([{ score: 8, title: "Strict" }], { criteria: strict }));
-    expect(html).toContain("below their criterion&#39;s minimum: bugs 10");
+    expect(html).toContain("blocking by their criterion&#39;s rule: bugs: every finding blocks");
     expect(html).toMatch(/<a class="row2" style="--h:40" href="findings\/1\.html"><span class="pn mono">1<\/span><span class="sc s" style="--h:40">8<\/span>/);
   });
 
@@ -88,7 +88,7 @@ describe("the Review tab", () => {
     const html = review(e);
     expect(html).toContain('<span class="n r">3</span>to fix');
     expect(html).toContain('<span class="n m">1</span>minor');
-    expect(html).toContain("<h2>To fix</h2><span class=\"mut\">below their criterion&#39;s minimum: bugs 8</span>");
+    expect(html).toContain("<h2>To fix</h2><span class=\"mut\">blocking by their criterion&#39;s rule: bugs: breaks or misleads, any reach</span>");
     expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "4 No test", "2 Meh", "3 Nit"]);
     expect(html).not.toContain("#finding/");
     expect(html).not.toContain("#code");
@@ -126,14 +126,14 @@ describe("the Review tab", () => {
     expect(html).toContain('<span class="n r">1</span>to fix');
     expect(html).toMatch(/<h2>Verify<\/h2>.*coverage:intent/s);
     // A closed verify remark is listed among the closed ones, not in verify's card.
-    const closed = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Covered now", locations: [], minimum: 10, state: "verified" });
+    const closed = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Covered now", locations: [], harm: null, reach: null, state: "verified" });
     const shown = reviewHTML(e, [closed]);
     expect(shown).not.toContain("<h2>Verify</h2>");
     expect(shown).toMatch(/<h2>Closed<\/h2>.*Covered now/s);
   });
 
   it("puts no dot on the Review tab for verify's remarks alone", () => {
-    const verify = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Missing", locations: [], minimum: 10 });
+    const verify = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Missing", locations: [], harm: null, reach: null });
     const e = evaluation([{ score: 9, title: "Fine" }]);
     const data = (remarks: Remark[]) => ({ project: "p", writtenAt: "", view: { evaluation: e, files: [], commits: [], remarks } }) as unknown as PageData;
     expect(pageHead(data([verify]), "review")).not.toContain('class="dot"');
@@ -287,7 +287,7 @@ describe("the Analysis tab", () => {
   });
 
   it("shows the owner's open disputes of verify's remarks, each linking to its remark's page", () => {
-    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, minimum: 10, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", locations: [] };
+    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, harm: null, reach: null, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", locations: [] };
     const owner = step("owner", "answered_disputed", "disputed", "The limit is the column's.");
     const contested = remark({ ...over, state: "dispute_refused" }, [owner, step("a1", "disagree", "dispute_refused", "Nothing says so.")]);
     const data = page(judged);

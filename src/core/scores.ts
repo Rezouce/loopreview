@@ -1,11 +1,10 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { VERIFY, DEFAULT_MINIMUM, isOpen, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
+import { VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isOpen, type Agent, type BlockRule, type Harm, type Reach, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 export const MAX_SCORE = 10;
-export const FINDING_MAX = MAX_SCORE - 1;
-/** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's minimum. */
+/** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's rule. */
 export const GOOD_SCORE = 8;
 
 export interface CriterionScore {
@@ -140,7 +139,7 @@ export function summarize(e: Evaluation, remarks: Remark[]): EvaluationSummary {
   };
 }
 
-/** The hue of a score: red at 0, through orange and yellow, to green at 10. `good` is where it turns from yellow to green: a remark's criterion's minimum. */
+/** The hue of a score: red at 0, through orange and yellow, to green at 10. `good` is where it turns from yellow to green (remarkGood for a remark). */
 export function scoreHue(score: number, good = GOOD_SCORE): number {
   const s = Math.max(0, Math.min(MAX_SCORE, score)) / MAX_SCORE;
   const g = Math.max(0, Math.min(MAX_SCORE, good)) / MAX_SCORE;
@@ -152,7 +151,30 @@ export function scoreHue(score: number, good = GOOD_SCORE): number {
 export const scoreLabel = (score: number | null) =>
   score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";
 
-export const minimumOf = (e: Pick<Evaluation, "criteria">, criterion: CriterionId): number => e.criteria.find((c) => c.id === criterion)?.minimum ?? DEFAULT_MINIMUM;
+/**
+ * A finding's score, from what it does and who meets it: the reviewer gives the facts, lr the
+ * number, which orders the remarks and colours them. Whether it blocks is its criterion's rule.
+ */
+const SCORES: Record<Harm, Record<Reach, number>> = {
+  breaks: { normal: 3, maintainer: 5, rare: 6 },
+  misleads: { normal: 5, maintainer: 6, rare: 7 },
+  slows: { normal: 7, maintainer: 7, rare: 8 },
+  polish: { normal: 9, maintainer: 9, rare: 9 },
+};
+export const scoreOf = (harm: Harm, reach: Reach): number => SCORES[harm][reach];
 
-/** The remarks that do not block are nitpicks the owner may leave. */
-export const blocks = (e: Pick<Evaluation, "criteria">, p: { criterion: CriterionId; score: number }) => p.score < minimumOf(e, p.criterion);
+export const ruleOf = (e: Pick<Evaluation, "criteria">, criterion: CriterionId): BlockRule => e.criteria.find((c) => c.id === criterion)?.blocks ?? DEFAULT_BLOCKS;
+
+/** Whether a finding blocks the change by its criterion's rule. The others are nitpicks the owner may leave. */
+export const blocksBy = (rule: BlockRule, f: { harm: Harm; reach: Reach }) => rule.harms.includes(f.harm) && rule.reaches.includes(f.reach);
+
+/** Where a remark's colour turns green: a blocking remark never does, a nitpick never reads red. */
+export const remarkGood = (r: Pick<Remark, "blocking">) => (r.blocking ? MAX_SCORE : 0);
+
+/** A rule as lr show, lr criteria and the page name it: "breaks or misleads, normal reach". */
+export function ruleText(rule: BlockRule): string {
+  if (!rule.harms.length) return "no finding blocks";
+  if (rule.harms.length === HARMS.length && rule.reaches.length === REACHES.length) return "every finding blocks";
+  const or = (xs: readonly string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}` : xs[0]!);
+  return `${or(rule.harms)}, ${rule.reaches.length === REACHES.length ? "any" : or(rule.reaches)} reach`;
+}

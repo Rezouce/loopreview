@@ -7,6 +7,7 @@ import { VERIFY, STATE_LABEL, type Evaluation, type Extract, type Remark, type R
 import { locationText } from "./extracts.ts";
 import { waitingFor } from "./remarks.ts";
 import { badge, esc, lines, statusTag, topbar } from "./html.ts";
+import { remarkGood } from "./scores.ts";
 
 /** An extract longer than this is folded: the reader opens it. */
 export const FOLD_LINES = 30;
@@ -120,7 +121,7 @@ export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   <main class="page narrow">
     ${nav}
     <section class="card">
-      <div class="hrow wrap">${badge(r.score, "", undefined, r.minimum)}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
+      <div class="hrow wrap">${badge(r.score, "", undefined, remarkGood(r))}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
       <h1 class="ptitle">${esc(r.title)}</h1>
       ${block("Problem", r.detail)}${block("Fix", r.fix)}
       ${next ? `<p class="mut">${esc(next)}</p>` : `<p class="mut">Closed: ${esc(STATE_LABEL[r.state])}.</p>`}

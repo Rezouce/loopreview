@@ -23,11 +23,21 @@ tested, security, performance, UX and accessibility, docs in sync. An evaluation
 Not an acceptance criterion: a criterion judges how the change is made, an acceptance criterion
 says what the change must do.
 
-**Minimum**:
-A criterion's score below which a finding blocks the change (`minimum` in its file, 0 to 10, 8
-when absent). At the minimum or above, a finding is minor. Its guide says what goes below it.
-With 10, every finding blocks. A request to run passes "until nothing blocks" stops once no open
-remark is below its minimum: the request sets when passes stop, not lr.
+**Harm** and **reach**:
+The two facts a reviewer gives on each finding, in place of a score. Its harm is what it does to
+who meets it: `breaks` (a wrong result, lost data, a crash, someone stuck, a leak), `misleads`
+(someone told something false or led to a wrong step), `slows` (it works but costs time or
+effort), `polish` (wording, style, looks). Its reach is who meets it: `normal` users, the
+`maintainer` only, or a `rare` case (an input outside what the code accepts, an unsupported setup, or a case not shown
+to happen). A documented option, an error path or several users at once is normal, however seldom.
+lr derives the finding's score from them.
+
+**Block rule**:
+Which findings on a criterion block the change (`blocks` and `reach` in its file): those whose
+harm and reach are both listed. Without them, what breaks or misleads normal users blocks. The
+other findings are minor. Every verify remark blocks. A request to run passes "until nothing
+blocks" stops once no open remark blocks: the request sets when passes stop, not lr.
+_Avoid_: minimum, threshold
 
 **Verify**:
 LoopReview's own check, a pass like the reviewers': whether the owner's acceptance criteria cover
@@ -99,11 +109,14 @@ _Avoid_: bot
 The harness a reviewer runs on: `claude` (Claude Code) or `codex`.
 
 **Score**:
-A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one overall per
-criterion and one per finding (0 to 9). Where several scores meet, the lowest counts.
+A number from 0 (serious problem) to 10 (nothing to say). lr derives a finding's from its harm
+and reach (3 to 9), and a reviewer's criterion's from its worst finding or remark it keeps open
+(10 without one). Verify scores the items it checks itself. Where several scores meet, the
+lowest counts. A score orders and colours remarks; whether one blocks is its criterion's block
+rule.
 
 **Finding**:
-A concrete problem a reviewer reports in a pass, with its criterion, a score, a short title, its
+A concrete problem a reviewer reports in a pass, with its criterion, its harm and reach, a short title, its
 detail, the fix and its locations. Each finding becomes a remark.
 _Avoid_: issue, comment
 
@@ -139,8 +152,8 @@ _Avoid_: analysis (that is what lr analyze stores)
 **Remark**:
 A problem an evaluation keeps: a finding, or a verify item below 10. It has a plain
 **number** in its evaluation, given when it is raised and kept for good; the user names remarks by
-number. Scored below its criterion's minimum, it is to fix and blocks the change; at the minimum or
-above, it is minor (a nitpick the owner may leave). It has one of seven **states**, and keeps the
+number. When its criterion's block rule blocks it, it is to fix and blocks the change; otherwise
+it is minor (a nitpick the owner may leave). It has one of seven **states**, and keeps the
 history of every change of state (who, on which commit, with what text and locations):
 - `new`: raised by a pass, waiting for the owner.
 - `fixed, to verify`: the owner says it is fixed; a reviewer of its criterion judges it.

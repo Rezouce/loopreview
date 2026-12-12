@@ -68,7 +68,7 @@ describe("lr", () => {
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
-    const linesWithoutFile = { criterion: "bugs", score: 5, title: "Lines without a file", detail: "It is lost.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
+    const linesWithoutFile = { criterion: "bugs", harm: "breaks", reach: "normal", title: "Lines without a file", detail: "It is lost.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
     writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [linesWithoutFile], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
@@ -78,9 +78,9 @@ describe("lr", () => {
     // A score below 10 says what keeps it from 10.
     const silent = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...silent, summary: silent.summary.map((s) => ({ ...s, summary: "" })) }));
-    expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary scores below 10 and does not say what keeps it from 10\n");
-    // A bugs finding at 8, Bugs' minimum, is minor.
-    const nit = { criterion: "bugs", score: 8, title: "Name to sharpen", detail: "Vague.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
+    expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary is empty, though bugs is below 10: say what keeps it from 10\n");
+    // A bugs finding that is polish does not block: it is minor.
+    const nit = { criterion: "bugs", harm: "polish", reach: "normal", title: "Name to sharpen", detail: "Vague.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
     const withNit = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...withNit, findings: [...withNit.findings, nit] }));
     expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in. 1 pass is still at work on evaluation #1.");
@@ -92,10 +92,10 @@ describe("lr", () => {
     expect(again.out).toContain("1 reviewer to launch");
     expect(again.out).not.toContain("a2  ");
     let out = "";
-    // A security finding at 9 is below Security's minimum, 10: it is to fix.
+    // A security finding blocks, even on a rare case: every security finding does.
     const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
-    const hole = { criterion: "security", score: 9, title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
-    repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", score: 9, summary: "One hole." }], findings: [hole] }));
+    const hole = { criterion: "security", harm: "breaks", reach: "rare", title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
+    repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", summary: "One hole." }], findings: [hole] }));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
     expect(out).toContain("Result of a3 handed in.\n");
@@ -109,22 +109,22 @@ describe("lr", () => {
     expect(shown.out).toMatch(/Evaluation #1: feature → main at \w{10} \(done\) · 3 passes \(claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning\)/);
     expect(shown.out).toContain("Remarks: 2 to fix · 1 minor");
     expect(shown.out).not.toMatch(/round/i);
-    expect(shown.out).toContain("bugs 2 (minimum 8) · security 9 (minimum 10)\n  bugs 2: Summary of bugs.\n  security 9: One hole.\n");
+    expect(shown.out).toContain("bugs 3 · security 6\n  bugs 3: Summary of bugs.\n  security 6: One hole.\n");
     // A minor remark shows no fix: fixing it is optional.
     expect(shown.out).toContain("5.   [No new bugs] Name to sharpen (src/a.ts:4) · new\n");
     expect(shown.out).not.toContain("→ Rename it.");
-    expect(shown.out).toMatch(/To fix, below their criterion's minimum[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, at or above their criterion's minimum[^\n]*\n.*Name to sharpen/);
+    expect(shown.out).toMatch(/To fix, blocking by their criterion's rule[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, not blocking by their criterion's rule[^\n]*\n.*Name to sharpen/);
     expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
-    expect(json.scores).toEqual({ verify: 10, bugs: 2, security: 9 });
+    expect(json.scores).toEqual({ verify: 10, bugs: 3, security: 6 });
     // Remarks keep the number they were raised with: verify's first, as it handed in first.
     expect(json.remarks[0]).toMatchObject({ number: 1, criterion: "verify", item: "coverage:intent", state: "new" });
     expect(json.remarks[3]).toMatchObject({ number: 4, agent: "a2", criterion: "bugs", title: "Wrong factor", state: "new" });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
     expect(table.startsWith("| Id | Score | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);
-    expect(table).toMatch(/evals\/1\/findings\/4\.html\) \| 2 \| No new bugs \| Wrong factor \| new \|/);
+    expect(table).toMatch(/evals\/1\/findings\/4\.html\) \| 3 \| No new bugs \| Wrong factor \| new \|/);
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
