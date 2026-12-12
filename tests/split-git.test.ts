@@ -138,7 +138,7 @@ describe("lr split", () => {
   it("rewrites only the pages of the head it splits", async () => {
     setUp();
     const manifest = join(home, "manifest.json");
-    writeFileSync(manifest, JSON.stringify({ intent: { request: "Other.", why: "Users need it." }, acceptance_criteria: [{ id: "works", what: "It works" }], invariants: [], decisions: [], evidence: [{ id: "t", proves: ["works"], how: "npm test", expect: "It passes" }] }));
+    writeFileSync(manifest, JSON.stringify({ intent: { request: "Other.", why: "Users need it." }, acceptance_criteria: [{ id: "works", what: "It works" }], invariants: [], decisions: [], evidence: [{ id: "t", proves: ["works"], how: "npm test", expect: "It passes", shows: "The test report" }] }));
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("other.txt", "other\n");
     repo.commit("Other work");

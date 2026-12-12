@@ -127,10 +127,15 @@ questions, for a user who has not seen the code:
   user to confirm.
 - `evidence`: what proves it works. Each item names in `proves` the ids of the criteria and
   invariants it proves, says how to run it without guessing (`how`: a command, a test that fails
-  on the base, steps in the app with the screenshot to take, with no Playwright version) and what
-  one should see (`expect`), with the `files` running it needs (a script, test data). Every
-  criterion and every invariant needs one; for an invariant, a test that already exists will do.
-  Verify runs it: give no output.
+  on the base, steps in the app, with no Playwright version) and what one should see (`expect`),
+  with the `files` running it needs (a script, test data). Every criterion and every invariant
+  needs one; for an invariant, a test that already exists will do. Verify runs it: give no output.
+- `shows`, on evidence: the human proof of the criteria it proves, what a reader will see on the
+  page without running anything. Every acceptance criterion needs evidence with one. Pick the form
+  that makes the criterion plain, not always a screenshot: screenshots of a screen (desktop and
+  mobile), a video of an interaction or of steps that follow each other, a command's output, a
+  measure, the generated file. A passing test is no human proof. Verify makes it and checks it ✓
+  or ✗: a ✗ is a remark that blocks, fixed by making the evidence show it (or the code work).
 - `language`: the language the user writes in this thread ("French"). Write every sentence of
   the manifest in it, titles, captions and diagram labels included; the reviewers write in it too.
   The commands, code and file names in `how` stay as they are.

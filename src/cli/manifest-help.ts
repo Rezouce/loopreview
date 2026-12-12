@@ -22,10 +22,15 @@ It answers five questions, for a user who has not seen the code and reads the pa
    requester's agreement then needs it in agreed, or the user is asked to confirm it. An empty
    list when the change does what was asked, as asked.
 5. Evidence: what proves that it works? Each item names the criteria and invariants it proves,
-   how to run it (a command, a test, steps in the app with a screenshot to take) and what one
-   should see. Every criterion and every invariant needs evidence; for an invariant, a test that
-   already exists will do. Verify runs each item and records what it saw, screenshots
-   included: give no output yourself.
+   how to run it (a command, a test, steps in the app) and what one should see. Every criterion
+   and every invariant needs evidence; for an invariant, a test that already exists will do.
+   Every criterion also needs a human proof: evidence whose shows says what a reader will see on
+   the page, without running anything, that shows the criterion working. Pick the form that makes
+   it plain: screenshots for how a screen looks, a video for an interaction or a sequence of
+   steps, the command's output for a command, a measure for a speed or a size, the file itself
+   for a generated document. A passing test proves to a machine, not to a reader: it is no human
+   proof. Verify runs each item and makes what shows says, then checks that each criterion is
+   shown (✓) or not (✗): give no output yourself.
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
 numbers or internal names (put a command or a field in backticks), and no heading followed by a
@@ -62,11 +67,13 @@ items without one get one (d1, e1…).
   ],
   "evidence": [
     { "id": "page", "proves": ["post"],
-      "how": "npm run dev, then with Playwright: sign in as demo, open /articles/1, post two comments, screenshot the comments.",
-      "expect": "The two comments under the text, oldest first" },
+      "how": "npm run dev, then with Playwright: sign in as demo, open /articles/1, post two comments.",
+      "expect": "The two comments under the text, oldest first",
+      "shows": "Screenshots of the comments under the article, desktop and mobile" },
     { "id": "rules", "proves": ["refuse"],
-      "how": "npx vitest run tests/comments.test.ts -t refuses",
-      "expect": "Both tests pass; they fail on the base branch" },
+      "how": "npm run dev, then with Playwright: post an empty comment, then one of 2,001 characters.",
+      "expect": "Both are refused with a message, and neither is listed",
+      "shows": "A video of both attempts and their error messages" },
     { "id": "anon", "proves": ["anonymous"],
       "how": "npx vitest run tests/article.test.ts -t anonymous",
       "expect": "The test passes" }
@@ -118,8 +125,10 @@ Fields:
   evidence[]      the fewest that prove every criterion and invariant: proves (required, the ids
                   of the criteria and invariants it proves), how (required, the steps or the
                   command, ${HOW_MAX} characters at most), expect (required, what one should
-                  see), id, files (what running it needs: a script, test data; given to
-                  Verify, not shown as documents)
+                  see), shows (the human proof verify makes: what a reader sees on the page
+                  without running anything; every criterion needs evidence with one), id, files
+                  (what running it needs: a script, test data; given to Verify, not shown as
+                  documents)
   media[]      id, title, caption, before and/or after: png, jpg, gif, webp, mp4, webm
   diagrams[]   title and nodes (required), id, description, kind: data | flow | states
                  nodes[]  id (required), label, note,

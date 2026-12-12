@@ -24,7 +24,7 @@ export const store = {
 };
 
 /** Where the page finds a file of the manifest: inlined, or next to it, in files/. */
-export const fileUrl = (data: PageData) => (name: string) => data.images?.[name] ?? `files/${encodeURIComponent(name)}`;
+export const fileUrl = (data: PageData) => (name: string) => data.images?.[name] ?? `files/${name.split("/").map(encodeURIComponent).join("/")}`;
 
 export type Tab = "analysis" | "review" | "split";
 

@@ -67,7 +67,7 @@ export const MANIFEST = {
   acceptance_criteria: [{ id: "parses", what: "The parser parses" }],
   invariants: [],
   decisions: [{ id: "d1", what: "The parser comes first, the UI after it.", why: "The UI reads its output." }],
-  evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes" }],
+  evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes", shows: "The test report" }],
 };
 
 export const treeOf = (ref: string) => repo.git("rev-parse", `${ref}^{tree}`).trim();

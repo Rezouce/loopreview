@@ -130,7 +130,7 @@ function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
 }
 
 /** Verify records these from its runs: the owner gives none of them. */
-const RUN_FIELDS = ["output", "result", "media"];
+const RUN_FIELDS = ["output", "result", "media", "script"];
 
 /** What proves it works; each acceptance criterion and invariant needs evidence that names it. */
 function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invariants: ManifestInvariant[]): ManifestEvidence[] {
@@ -138,7 +138,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
   const evidence = r.list(raw, "evidence").map((o, i) => {
     const path = `evidence[${i}]`;
     for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: verify runs the evidence and records what it shows");
-    r.known(o, path, ["id", "proves", "how", "expect", "files"], RUN_FIELDS);
+    r.known(o, path, ["id", "proves", "how", "expect", "shows", "files"], RUN_FIELDS);
     const proves = [...new Set(r.strings(o, "proves", path))];
     if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
     for (const id of proves) if (!provable.has(id)) r.fail(`${path}.proves`, `no acceptance criterion or invariant has the id "${id}"`);
@@ -147,12 +147,16 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
       proves,
       how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
       expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
+      shows: r.plain(o, "shows", path, { max: LINE_MAX, files: false }) || null,
       files: r.strings(o, "files", path),
     };
   });
   const proven = new Set(evidence.flatMap((x) => x.proves));
+  const shown = new Set(evidence.filter((x) => x.shows).flatMap((x) => x.proves));
   criteria.forEach((c, i) => {
     if (!proven.has(c.id)) r.fail(`acceptance_criteria[${i}]`, `"${c.id}" is proved by no evidence: add evidence whose proves names it`);
+    else if (!shown.has(c.id))
+      r.fail(`acceptance_criteria[${i}]`, `"${c.id}" has no human proof: add a \`shows\` to the evidence that proves it, saying what a reader will see on the page (screenshots, a video, a command's output…)`);
   });
   invariants.forEach((x, i) => {
     if (!proven.has(x.id)) r.fail(`invariants[${i}]`, `"${x.id}" is proved by no evidence: add evidence whose proves names it, an existing test will do`);
@@ -244,11 +248,18 @@ export const provedTexts = (m: Manifest, x: ManifestEvidence): string[] => x.pro
 /** The evidence items that prove an acceptance criterion or an invariant. */
 export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
 
-/** What verify scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
+/** The evidence that makes an acceptance criterion's human proof: what proves it and says what it shows. */
+export const showingFor = (m: Manifest, id: string): ManifestEvidence[] => evidenceFor(m, id).filter((x) => x.shows);
+
+/**
+ * What verify scores: each decision, whether the criteria cover the intent, each criterion,
+ * invariant and evidence item, and each criterion's human proof (a check: 10 or 0).
+ */
 export const verifyItems = (m: Manifest) => [
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
   { item: "coverage:intent", title: "The acceptance criteria cover the intent" },
   ...provables(m).map((x) => ({ item: x.item, title: x.what })),
+  ...m.acceptance_criteria.map((c) => ({ item: `proof:${c.id}`, title: `Human proof: ${c.what}` })),
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
 
@@ -265,6 +276,8 @@ export function itemDefinition(m: Manifest, item: string): string {
       return JSON.stringify(of(m.acceptance_criteria));
     case "invariant":
       return JSON.stringify(of(m.invariants));
+    case "proof":
+      return JSON.stringify({ criterion: of(m.acceptance_criteria), shows: showingFor(m, id).map((x) => ({ id: x.id, how: x.how, shows: x.shows })) });
     case "evidence": {
       const x = m.evidence.find((e) => e.id === id);
       return JSON.stringify(x ? { ...x, files: x.givenPaths ?? x.files, givenPaths: undefined } : null);
