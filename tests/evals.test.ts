@@ -80,7 +80,7 @@ describe("the passes", () => {
     expect(after.agents.map((a) => a.headSha.slice(0, 7))).toEqual([e.headSha, e.headSha, e.headSha, head].map((s) => s.slice(0, 7)));
     expect(after.headSha).toBe(head);
     // Each criterion's score is its latest pass's.
-    expect(overall(latest(after)).bugs).toBe(2);
+    expect(overall(latest(after)).bugs).toBe(3);
   });
 
   it("are accepted while remarks have no response, and re-check them", () => {

@@ -3,7 +3,7 @@
 # LoopReview
 
 Evaluate a branch with AI agents before you review it. Each agent reports the problems it finds,
-scored from 0 to 9, each with the code it is about, inside the diff or outside it (the caller the
+with what each does and who meets it, from which lr tells what blocks, each with the code it is about, inside the diff or outside it (the caller the
 change breaks, a file that must change too). The page lists them, each on its own page with its
 code. It is a single HTML file: no server runs.
 
@@ -121,7 +121,8 @@ name: Documented
 question: Is the change documented where users look?
 # The manifest items it scores: decision, coverage, acceptance_criterion, invariant, evidence, diagram, file.
 judges: decision, file
-minimum: 7
+blocks: breaks, misleads
+reach: normal, maintainer
 order: 8
 ---
 
@@ -130,10 +131,17 @@ Read the README and the help of every command the change touches…
 
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
 look at and how to score; `judges` says which items of the owner's manifest an agent on it
-scores; `minimum` (0 to 10, 8 when absent) is the score below which a finding on it blocks the
-change: at the minimum or above, a finding is a nitpick the owner may leave. LoopReview's own
-minimums are 10 for security (every finding blocks), 8 for no new bugs, no regressions and UX,
-and 7 for the others; each guide says what goes below its minimum. `order` sorts the criteria
+scores; `blocks` and `reach` say which findings on it block the change. A reviewer gives no
+score to a finding: it says what the problem does to who meets it (its harm: `breaks`,
+`misleads`, `slows` or `polish`) and who meets it (its reach: `normal` users, the
+`maintainer` only, or a `rare` case). A finding blocks when its harm is in `blocks` and its reach
+in `reach` (`all` lists every one; `blocks: none`, no finding blocks); the others are minor: the
+owner fixes them now or keeps the code as is. Without them, what breaks or misleads normal users blocks. lr derives each
+finding's score from its two facts, from 3 (breaks for normal users) to 9 (polish), and each
+criterion's score from its worst open finding. LoopReview's own rules: every security finding
+blocks; on code quality, architecture, docs and best approach, what breaks or misleads users or
+the maintainer; on bugs, regressions and tests, what breaks or misleads anyone, rare cases too; on
+performance, what breaks or slows users; on UX, what breaks or misleads users. Each guide says how its harms and reaches read. `order` sorts the criteria
 (by name otherwise). Each evaluation keeps the criteria it
 was analysed or reviewed with. Verify is not one of them: `verify.md` is refused.
 
@@ -146,7 +154,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 1. The owner fixes the remarks that hold, commits, and answers the open remarks with
    `lr respond --file answers.json` (`lr help respond`): each one fixed (where the fix is, at the
-   new head) or disputed (why the remark is wrong). A fix refused by a reviewer is answered again;
+   new head) or disputed (why the remark is wrong, or, for a minor remark, why the code is
+   acceptable as is). There is no later: a remark is fixed in this change or left as it is. A fix refused by a reviewer is answered again;
    a dispute you refused must be fixed. lr refuses an answer to a remark that does not exist or is
    closed. Nothing forces an answer to every remark.
 2. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note
@@ -296,7 +305,7 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   files), folded. The page opens on this tab until a review has run.
 - **Review**: every remark of the branch, each with its number (given when it was raised, kept for
   good) and its state, in cards: to settle (a dispute the reviewer refused, waiting for your
-  ruling), to fix (scored below its criterion's minimum), verify's open remarks (counted apart,
+  ruling), to fix (blocking by its criterion's rule), verify's open remarks (counted apart,
   as `lr show` counts them), minor, to verify (answered, waiting for a reviewer's verdict), and
   closed; in each card, lowest score first. Each row opens the remark's page. The page opens on
   this tab once a review has run.
@@ -413,15 +422,12 @@ takes any id.
   at, and the disputes accepted on its criteria, one line each, so that it does not raise them
   again. It gets no remark of another criterion and no closed remark. It has two tasks, in order:
   a verdict on each of these remarks, then a fresh hunt over the whole change.
-- It writes its result as JSON, following the schema in its prompt: an overall score and summary
-  per criterion, the problems it found, and a score per manifest item. A problem gives its
-  locations and a score from 0 to 9. A fix it does not accept gives where the problem still is.
+- It writes its result as JSON, following the schema in its prompt: a summary per criterion, the
+  problems it found, and a score per manifest item. A problem gives its locations, its harm and its
+  reach; lr derives its score, and the criterion's from the worst one. A fix it does not accept gives where the problem still is.
   `lr submit` refuses a result that misses a criterion, an item or a verdict, has a location it
   cannot read (a line number that is no whole number from 1, no side or role, a path the commit of
-  its side does not hold, a range past the end of the file), scores a criterion above its worst
-  finding or a remark it keeps open (a fix it does not accept, a dispute it disagrees with, a
-  remark that still holds), and
-  says what is wrong.
+  its side does not hold, a range past the end of the file), and says what is wrong.
 - Verify's runs: it saves its screenshots, videos and the scripts that make them under `.lr-runs/` in its checkout;
   `lr submit` copies them next to the page, which shows them once, under their evidence item; each
   criterion it proves shows only whether it passed, with a link to it. The next verify pass gets

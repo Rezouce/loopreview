@@ -3,7 +3,7 @@ import { esc, remarkBadge, scoreVar, statusTag } from "../src/core/html.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import type { PageData } from "../src/core/page.ts";
 import { GROUP_ORDER, sortRemarks, type RemarkGroup } from "../src/core/remarks.ts";
-import { reviewers, reviewStatus } from "../src/core/scores.ts";
+import { remarkGood, reviewers, reviewStatus, ruleText } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
 import { critName, plural } from "./util.ts";
 
@@ -22,7 +22,7 @@ export function agentsLine(e: Evaluation): string {
 
 /** A remark: a row that links to its own page, with its number, score, criterion, title and state. */
 export function remarkRow(r: Remark): string {
-  return `<a class="row2" style="${scoreVar(r.score, r.minimum)}" href="${remarkHref(r.number)}"><span class="pn mono">${r.number}</span>${remarkBadge(r, "s")}<span class="chip">${esc(critName(r.criterion))}</span><span class="rt">${esc(r.title)}</span>${statusTag(r)}<span class="go" aria-hidden="true">›</span></a>`;
+  return `<a class="row2" style="${scoreVar(r.score, remarkGood(r))}" href="${remarkHref(r.number)}"><span class="pn mono">${r.number}</span>${remarkBadge(r, "s")}<span class="chip">${esc(critName(r.criterion))}</span><span class="rt">${esc(r.title)}</span>${statusTag(r)}<span class="go" aria-hidden="true">›</span></a>`;
 }
 
 const listCard = (title: string, hint: string, list: Remark[], empty = "") =>
@@ -32,13 +32,13 @@ const listCard = (title: string, hint: string, list: Remark[], empty = "") =>
       }</section>`
     : "";
 
-/** Each reviewed criterion's minimum, as the To fix heading names them: "Security 10 · Code quality 7". */
-const minimumsLine = (e: Evaluation) =>
-  e.criteria.filter((c) => reviewers(e).some((a) => a.criteria.includes(c.id))).map((c) => `${critName(c.id)} ${c.minimum}`).join(" · ");
+/** What blocks on each reviewed criterion, as the To fix heading names it: "Security: every finding blocks · Code quality: breaks or misleads, normal or maintainer reach". */
+const rulesLine = (e: Evaluation) =>
+  e.criteria.filter((c) => reviewers(e).some((a) => a.criteria.includes(c.id))).map((c) => `${critName(c.id)}: ${ruleText(c.blocks)}`).join(" · ");
 
 export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
   const status = reviewStatus(e);
-  const groups = sortRemarks(e, remarks);
+  const groups = sortRemarks(remarks);
   const { toFix, minor, toVerify, toSettle, closed } = groups;
   const banner =
     status === "draft"
@@ -51,13 +51,13 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
       ${closed.length ? `<span class="mut"><span class="n m">${closed.length}</span>closed</span>` : ""}
       <span class="sp"></span><span class="mut hint">${esc(agentsLine(e))}</span></div></section>`;
   const empty = status === "draft" ? "" : status === "running" && !remarks.length ? "The reviewers are still at work." : "Nothing to fix.";
-  const minimums = minimumsLine(e);
+  const rules = rulesLine(e);
   // Each group's card: its title, what it holds, and what it says when empty.
   const cards: Record<RemarkGroup, [string, string, string?]> = {
     toSettle: ["To settle", "the reviewer refused the owner's dispute: accept it (closed) or refuse it (the owner fixes it), by its number"],
-    toFix: ["To fix", `below their criterion's minimum${minimums ? `: ${minimums}` : ""}`, empty],
+    toFix: ["To fix", `blocking by their criterion's rule${rules ? `: ${rules}` : ""}`, empty],
     verify: ["Verify", "below 10: the Analysis tab shows what verify saw"],
-    minor: ["Minor", "at or above their criterion's minimum, optional to fix"],
+    minor: ["Minor", "not blocking by their criterion's rule: fix now or keep the code as is"],
     toVerify: ["To verify", "the owner answered: its reviewer judges the answer in its next pass"],
     closed: ["Closed", "fixed and verified, or a dispute accepted"],
   };

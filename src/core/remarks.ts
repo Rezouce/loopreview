@@ -19,7 +19,7 @@ import {
   type Verdict,
 } from "./model.ts";
 import { whereText } from "./extracts.ts";
-import { blocks, MAX_SCORE, minimumOf } from "./scores.ts";
+import { blocksBy, MAX_SCORE, ruleOf } from "./scores.ts";
 
 /** Where a remark is, as lr show and the prompts write it: a verify remark is on the request. */
 export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === VERIFY);
@@ -114,7 +114,6 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const definitions = new Map<number, string | undefined>();
   /** What each verify item said in the analysis of the latest pass that scored it: a dispute accepted then is accepted on those words. */
   const lastDefinition = new Map<string, string | undefined>();
-  const minimum = (criterion: string) => minimumOf(e, criterion);
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
     r.history.push({ ...ev, state });
@@ -125,8 +124,10 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
-  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "title" | "detail" | "fix" | "locations">, definition?: string) => {
-    const r: Remark = { number: remarks.length + 1, ...x, minimum: minimum(x.criterion), agent: a.id, state: "new", ruling: null, history: [] };
+  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "title" | "detail" | "fix" | "locations">, definition?: string) => {
+    // Verify's remarks are items below 10: they always block. A reviewer's blocks by its criterion's rule.
+    const blocking = !x.harm || !x.reach || blocksBy(ruleOf(e, x.criterion), { harm: x.harm, reach: x.reach });
+    const r: Remark = { number: remarks.length + 1, ...x, blocking, agent: a.id, state: "new", ruling: null, history: [] };
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
     if (x.item) definitions.set(r.number, definition);
@@ -153,7 +154,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
         if (c.criterion !== VERIFY || c.score >= MAX_SCORE || openItems.has(c.item) || covered(c)) continue;
-        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] }, c.definition);
+        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] }, c.definition);
       }
   };
   const applyResponseOrRuling = (ev: Exclude<EvalEvent, { type: "pass" }>) => {
@@ -199,14 +200,14 @@ export const GROUP_ORDER = ["toSettle", "toFix", "verify", "minor", "toVerify", 
 export type RemarkGroup = (typeof GROUP_ORDER)[number];
 
 /** The remarks as the Review tab and lr show group them, each group named by who acts next on it. */
-export function sortRemarks(e: Pick<Evaluation, "criteria">, list: Remark[]): Record<RemarkGroup, Remark[]> {
+export function sortRemarks(list: Remark[]): Record<RemarkGroup, Remark[]> {
   const byScore = (a: Remark, b: Remark) => a.score - b.score || a.number - b.number;
   const forOwner = list.filter((r) => waitingFor(r) === "owner");
   const code = forOwner.filter((r) => r.criterion !== VERIFY);
   return {
     verify: forOwner.filter((r) => r.criterion === VERIFY).sort(byScore),
-    toFix: code.filter((r) => blocks(e, r)).sort(byScore),
-    minor: code.filter((r) => !blocks(e, r)).sort(byScore),
+    toFix: code.filter((r) => r.blocking).sort(byScore),
+    minor: code.filter((r) => !r.blocking).sort(byScore),
     toVerify: list.filter((r) => waitingFor(r) === "reviewer").sort(byScore),
     toSettle: list.filter((r) => waitingFor(r) === "user").sort(byScore),
     closed: list.filter((r) => !isOpen(r)).sort((a, b) => a.number - b.number),

@@ -84,11 +84,11 @@ export const DEFAULT_VERDICT: FakeVerdict = (_, state) => (state === "fixed, to 
 export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerdict = DEFAULT_VERDICT, found = true) {
   const bugs = found && criteria.includes("bugs");
   const verdicts = verdictsAsked(prompt).map((x) => ({ ...x, verdict: verdict(x.remark, stateIn(prompt, x.remark)) }));
-  // A remark the reviewer keeps open caps its summary, as a finding does.
+  // A remark the reviewer keeps open lowers its criterion, as a finding does: its summary says why. Verify alone gives a score.
   const low = (c: string) => (c === "bugs" && bugs) || verdicts.some((v) => v.criterion === c && ["not_fixed", "disagree", "holds"].includes(v.verdict));
   return {
-    summary: criteria.map((c) => ({ criterion: c, score: low(c) ? 2 : 10, summary: low(c) ? `Summary of ${c}.` : "" })),
-    findings: bugs ? [{ criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
+    summary: criteria.map((c) => ({ criterion: c, ...(c === "verify" ? { score: low(c) ? 2 : 10 } : {}), summary: low(c) ? `Summary of ${c}.` : "" })),
+    findings: bugs ? [{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
     // A human proof is a check, shown or missing: shown here, as every run passes and prints what it did.
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) =>
       item!.startsWith("proof:") ? { item: item!, criterion: criterion!, score: 10, note: "" } : { item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` },

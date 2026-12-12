@@ -44,7 +44,7 @@ function reviewState(data: PageData): string {
   const status = reviewStatus(e);
   if (status === "draft") return ` <span class="cnt">not run</span>`;
   if (status === "running") return ` <span class="cnt">at work</span>`;
-  const { toFix, toSettle } = sortRemarks(e, data.view.remarks);
+  const { toFix, toSettle } = sortRemarks(data.view.remarks);
   return toFix.length || toSettle.length ? ` <span class="dot" title="Remarks to fix or to settle"></span>` : "";
 }
 

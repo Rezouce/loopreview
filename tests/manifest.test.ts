@@ -502,7 +502,7 @@ describe("an evaluation with a manifest", () => {
     // A score below 10 says what keeps it from 10.
     const mute = result.context.map((c) => ({ ...c, note: "" }));
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/verify scores below 10 without a note saying what keeps them from 10, for manifest items decision:d1, decision:order, coverage:intent/);
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", score: 9, summary: "" }] }))).toThrow(/the verify summary scores below 10 and does not say what keeps it from 10/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", score: 9, summary: "" }] }))).toThrow(/the verify summary is empty, though verify is below 10: say what keeps it from 10/);
     // What the page shows the user is short and plain, as the owner's sentences are.
     const unclear = result.context.map((c, i) => ({ ...c, note: i ? "Shown in web/what.ts." : "x".repeat(300) }));
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the verify note on decision:d1 is longer than 240 characters\n- the verify note on decision:order names a file/);

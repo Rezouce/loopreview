@@ -5,7 +5,7 @@ import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, verdictsFor,
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 
-const finding = (criterion: string, title: string, score = 3): Finding => ({ criterion, score, title, detail: `${title}.`, fix: "Fix it.", locations: [] });
+const finding = (criterion: string, title: string, score = 3): Finding => ({ criterion, harm: "breaks", reach: "normal", score, title, detail: `${title}.`, fix: "Fix it.", locations: [] });
 
 let clock = 0;
 const tick = () => new Date(Date.UTC(2026, 11, 7, 9, 0, clock++)).toISOString();
@@ -291,7 +291,7 @@ describe("the example of the issue", () => {
       [5, "T4", "new"],
     ]);
     expect(list[3]!.history[0]!.commit).toBe(B);
-    const { toFix, closed } = sortRemarks(evaluation([]), list);
+    const { toFix, closed } = sortRemarks(list);
     expect(closed.map((r) => r.number)).toEqual([1, 2]);
     expect(toFix.map((r) => r.number).sort()).toEqual([3, 4, 5]);
   });

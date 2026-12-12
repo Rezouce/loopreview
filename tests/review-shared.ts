@@ -51,11 +51,12 @@ export async function submit(id: number, agent: string, result: unknown) {
 /** A security reviewer that finds the `eval` of the input. */
 export const securityResult = (prompt: string) => ({
   ...fakeResult(prompt, ["security"]),
-  summary: [{ criterion: "security", score: 3, summary: "Any input runs as code." }],
+  summary: [{ criterion: "security", summary: "Any input runs as code." }],
   findings: [
     {
       criterion: "security",
-      score: 3,
+      harm: "breaks",
+      reach: "normal",
       title: "The input runs as code",
       detail: "Whatever the user passes is evaluated.",
       fix: "Parse the number instead.",

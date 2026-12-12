@@ -9,7 +9,7 @@ import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type 
 import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isProofItem, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { MAX_SCORE, ruleText, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
 import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
@@ -363,7 +363,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || verifyStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
   const shown = remarks.filter((r) => r.state !== "verified");
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
-  const groups = sortRemarks(e, shown);
+  const groups = sortRemarks(shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${isProofItem(r.item) ? "✗" : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
@@ -473,26 +473,27 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       }
     }
   }
-  const groups = sortRemarks(e, remarks);
+  const groups = sortRemarks(remarks);
   const { toSettle, toFix, minor, toVerify, closed } = groups;
   if (!reviewers(e).length) out("\nNo detailed review yet: no reviewer of the code has run on this branch.\n");
   else {
     const counts = [`${toFix.length} to fix`, `${minor.length} minor`, toVerify.length && `${toVerify.length} to verify`, toSettle.length && `${toSettle.length} for the user to settle`, closed.length && `${closed.length} closed`];
     out(`\nRemarks: ${counts.filter(Boolean).join(" · ")}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== VERIFY && reviewers(e).some((a) => a.criteria.includes(c.id)));
-    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
+    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"}`).join(" · ")}\n`);
+    // A criterion's summary is worth reading when one of its remarks blocks the change.
     for (const c of asked) {
       const s = scores[c.id];
       const summary = criterionSummary(shown, c.id);
-      if (s !== undefined && s < minimumOf(e, c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
+      if (s !== undefined && toFix.some((r) => r.criterion === c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
   }
   // Each group's heading, and whether its remarks wait for an answer, which each line then gives.
   const shownAs: Record<RemarkGroup, [string, boolean]> = {
     toSettle: ["\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n", true],
-    toFix: ["\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n", true],
+    toFix: ["\nTo fix, blocking by their criterion's rule, worst first (lr respond records a fix or a dispute):\n", true],
     verify: ["\nVerify's remarks to answer:\n", true],
-    minor: ["\nMinor, at or above their criterion's minimum (fixing them is optional):\n", false],
+    minor: ["\nMinor, not blocking by their criterion's rule (fixing them is optional):\n", false],
     toVerify: ["\nAnswered, waiting for their reviewer's next pass:\n", false],
     closed: ["\nClosed:\n", false],
   };
@@ -1066,7 +1067,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else
           io.out(
             `${set.from ? `From ${set.from}` : "LoopReview's own (lr criteria init writes them out, to change them)"}:\n` +
-              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")}; minimum ${c.minimum})` : ` (minimum ${c.minimum})`}\n`).join(""),
+              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")}; blocks: ${ruleText(c.blocks)})` : ` (blocks: ${ruleText(c.blocks)})`}\n`).join(""),
           );
         return 0;
       }
