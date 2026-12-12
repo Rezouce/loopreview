@@ -6,7 +6,7 @@ import { Evals } from "../src/core/evals.ts";
 import { readPageData, writePage } from "../src/core/page.ts";
 import { latest, overall, verifyRuns } from "../src/core/scores.ts";
 import { reviewHTML } from "../web/review.ts";
-import { AT_FACTOR, fakeResult, featureRepo, MANIFEST, review } from "./helpers.ts";
+import { AT_FACTOR, atScore, fakeResult, featureRepo, MANIFEST, review } from "./helpers.ts";
 import { repo, agents, analyze, lr, pass, fix, dispute, setRepo } from "./evals-shared.ts";
 
 describe("the evaluation of a branch", () => {
@@ -313,7 +313,7 @@ describe("Verify", () => {
       writeFileSync(join(r!.checkout, ".lr-runs", "shot.png"), "png");
       const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
       const runs = result.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] }));
-      const context = result.context.map((c) => ({ ...c, score }));
+      const context = result.context.map((c) => atScore(c, score));
       evals.submit(e.id, r!.agent, JSON.stringify({ ...result, runs, context, summary: [{ criterion: "verify", score, summary: "Verdict." }] }));
     };
     run(7);

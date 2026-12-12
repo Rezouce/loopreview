@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Evals } from "../src/core/evals.ts";
+import { Evals, STORED_NAME } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { validateResponses } from "../src/core/responses.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
-import { VERIFY_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA, scriptShownName, storedScriptName } from "../src/core/model.ts";
 import { contextNotes, proofOf } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, NO_CODE, review, type Repo } from "./helpers.ts";
 
@@ -25,8 +25,8 @@ const full = {
     { id: "order", what: "The list is sorted by value", why: "Product asked for it.", departs: true },
   ],
   evidence: [
-    { id: "t", proves: ["double", "i1"], how: "npx vitest run a.test.ts -t doubles", expect: "The test passes; it fails on the base branch", files: ["run.sh"] },
-    { proves: ["c2"], how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6" },
+    { id: "t", proves: ["double", "i1"], how: "npx vitest run a.test.ts -t doubles", expect: "The test passes; it fails on the base branch", shows: "What the test prints", files: ["run.sh"] },
+    { proves: ["c2"], how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6", shows: "A screenshot of the list" },
   ],
   media: [{ id: "shot", title: "Screen", after: "shot.png" }],
   diagrams: [{ id: "flow", title: "Flow", kind: "flow", nodes: [{ id: "a", type: "decision" }, { id: "b" }], edges: [{ from: "a", to: "b", type: "branch", label: "yes" }] }],
@@ -38,7 +38,7 @@ const ONE = {
   acceptance_criteria: [{ id: "c1", what: "It works" }],
   invariants: [],
   decisions: [],
-  evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }],
+  evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" }],
 };
 
 describe("validateManifest", () => {
@@ -52,7 +52,7 @@ describe("validateManifest", () => {
       { id: "d1", what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero.", agreed: null, departs: false },
       { id: "order", what: "The list is sorted by value", why: "Product asked for it.", agreed: null, departs: true },
     ]);
-    expect(m!.evidence[1]).toEqual({ id: "e2", proves: ["c2"], how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6", files: [] });
+    expect(m!.evidence[1]).toEqual({ id: "e2", proves: ["c2"], how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6", shows: "A screenshot of the list", files: [] });
     expect(m!.diagrams[0]!.nodes[0]).toMatchObject({ id: "a", label: "a", status: "unchanged", type: "decision", initial: false });
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
     expect(contextItems(m!).map((x) => x.item)).toEqual([
@@ -62,6 +62,8 @@ describe("validateManifest", () => {
       "acceptance_criterion:double",
       "acceptance_criterion:c2",
       "invariant:i1",
+      "proof:double",
+      "proof:c2",
       "evidence:t",
       "evidence:e2",
       "diagram:flow",
@@ -97,6 +99,7 @@ describe("validateManifest", () => {
       "evidence[1].proves",
       "evidence[1].how",
       "evidence[1].expect",
+      "acceptance_criteria[0]",
       "diagrams[0].edges[0].to",
     ]);
     expect(validateManifest([]).issues[0]!.message).toMatch(/JSON object/);
@@ -107,7 +110,7 @@ describe("validateManifest", () => {
     expect(refusals({ invariants: null, decisions: null }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
     // A misspelt field is refused, not dropped: a decision that meant to depart would lose its check.
     expect(refusals({ decisions: [{ what: "It rounds down", why: "Asked.", depart: true }] })).toEqual(["decisions[0].depart unknown field (known: id, what, why, agreed, departs)"]);
-    expect(refusals({ evidence: [{ ...ONE.evidence[0], shows: "It works" }] })).toEqual(["evidence[0].shows unknown field (known: id, proves, how, expect, files)"]);
+    expect(refusals({ evidence: [{ ...ONE.evidence[0], show: "It works" }] })).toEqual(["evidence[0].show unknown field (known: id, proves, how, expect, shows, files)"]);
     expect(refusals({ acceptance_criteria: [{ id: "c1", what: "It works", why: "x" }], invariants: [{ id: "i1", what: "It stays fast", note: "x" }], evidence: [{ ...ONE.evidence[0], proves: ["c1", "i1"] }] }).map((x) => x.split(" (")[0])).toEqual([
       "acceptance_criteria[0].why unknown field",
       "invariants[0].note unknown field",
@@ -131,6 +134,8 @@ describe("validateManifest", () => {
       "acceptance_criterion:double",
       "acceptance_criterion:c2",
       "invariant:i1",
+      "proof:double",
+      "proof:c2",
       "evidence:t",
       "evidence:e2",
     ]);
@@ -139,23 +144,23 @@ describe("validateManifest", () => {
   it("asks an id of every criterion and invariant, refuses one a criterion has, and names each proved item once", () => {
     const refusals = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
     // Evidence names them: an id given by default would name another item once one is added before it.
-    expect(refusals({ acceptance_criteria: [{ what: "It works" }], invariants: [{ what: "It stays fast" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([
+    expect(refusals({ acceptance_criteria: [{ what: "It works" }], invariants: [{ what: "It stays fast" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes", shows: "The test report" }] })).toEqual([
       "acceptance_criteria[0].id is required: evidence names it in proves",
       "invariants[0].id is required: evidence names it in proves",
     ]);
-    expect(refusals({ acceptance_criteria: [{ id: " ", what: "It works" }], invariants: [{ id: "", what: "It stays fast" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([
+    expect(refusals({ acceptance_criteria: [{ id: " ", what: "It works" }], invariants: [{ id: "", what: "It stays fast" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes", shows: "The test report" }] })).toEqual([
       "acceptance_criteria[0].id is required: evidence names it in proves",
       "invariants[0].id is required: evidence names it in proves",
     ]);
     expect(refusals({ invariants: [{ id: "c1", what: "It stays fast" }] })).toEqual(['invariants[0].id "c1" is also an acceptance criterion\'s id: evidence names them in proves']);
-    const { manifest, issues } = validateManifest({ ...ONE, invariants: [{ id: "i1", what: "It stays fast" }], evidence: [{ proves: ["i1", "c1", "i1"], how: "npm test", expect: "Every test passes" }] });
+    const { manifest, issues } = validateManifest({ ...ONE, invariants: [{ id: "i1", what: "It stays fast" }], evidence: [{ proves: ["i1", "c1", "i1"], how: "npm test", expect: "Every test passes", shows: "The test report" }] });
     expect(issues).toEqual([]);
     expect(manifest!.evidence[0]!.proves).toEqual(["i1", "c1"]);
     // The other lists give an item without id one, skipping the ids written further down the list.
     const others = validateManifest({
       ...ONE,
       decisions: [{ what: "It rounds down", why: "Asked." }, { id: "d1", what: "It stays one line", why: "Short." }],
-      evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }, { id: "e1", proves: ["c1"], how: "npm run e2e", expect: "The page shows it" }],
+      evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" }, { id: "e1", proves: ["c1"], how: "npm run e2e", expect: "The page shows it" }],
       media: [{ after: "a.png" }, { id: "m1", after: "b.png" }],
       diagrams: [{ title: "Flow", nodes: [{ id: "a" }] }, { id: "g1", title: "Data", nodes: [{ id: "b" }] }],
       files: [{ path: "spec.pdf" }, { id: "f1", path: "log.txt" }],
@@ -173,7 +178,7 @@ describe("validateManifest", () => {
     const m = validateManifest({
       ...ONE,
       evidence: [
-        { id: "a", proves: ["c1"], how: "npm test", expect: "Every test passes" },
+        { id: "a", proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" },
         { id: "b", proves: ["c1"], how: "npm run e2e", expect: "The page shows it" },
       ],
     }).manifest!;
@@ -186,7 +191,7 @@ describe("validateManifest", () => {
     const issues = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
     expect(issues({ acceptance_criteria: [{ id: "c1", what: "It works" }, { id: "c2", what: "It is fast" }] })).toEqual(['acceptance_criteria[1] "c2" is proved by no evidence: add evidence whose proves names it']);
     expect(issues({ invariants: [{ id: "i1", what: "It still starts" }] })).toEqual(['invariants[0] "i1" is proved by no evidence: add evidence whose proves names it, an existing test will do']);
-    expect(issues({ invariants: [{ id: "i1", what: "It still starts" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([]);
+    expect(issues({ invariants: [{ id: "i1", what: "It still starts" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes", shows: "The test report" }] })).toEqual([]);
   });
 
   it("keeps it short, and shows the agents the intent, the criteria, the invariants, the decisions and the evidence", () => {
@@ -201,7 +206,7 @@ describe("validateManifest", () => {
     ]);
     // The request is quoted as it was asked: an issue number or a file name is kept.
     expect(issues({ intent: { request: "Fix #42 in src/cache.ts, see P1.", why: "It is needed." } })).toEqual([]);
-    expect(issues({ evidence: [{ proves: ["c1"], how: "x".repeat(601), expect: "Passes" }] })).toEqual(["evidence[0].how is longer than 600 characters"]);
+    expect(issues({ evidence: [{ proves: ["c1"], how: "x".repeat(601), expect: "Passes", shows: "The test report" }] })).toEqual(["evidence[0].how is longer than 600 characters"]);
     const m = validateManifest(full).manifest!;
     const text = renderManifest(m, "/f");
     expect(text).toContain(
@@ -230,7 +235,7 @@ describe("validateManifest", () => {
     // Backticks hold a command or a field as it is; before/after and Node.js are words.
     expect(issues("`lr show --json` gives `a: b` with before/after images, as Node.js does")).toEqual([]);
     // The steps and what to expect may name files: they are read to run the evidence.
-    expect(validateManifest({ ...ONE, evidence: [{ proves: ["c1"], how: "npx vitest run tests/a.test.ts", expect: "The test in tests/a.test.ts passes" }] }).issues).toEqual([]);
+    expect(validateManifest({ ...ONE, evidence: [{ proves: ["c1"], how: "npx vitest run tests/a.test.ts", expect: "The test in tests/a.test.ts passes", shows: "The test report" }] }).issues).toEqual([]);
     // The criteria, the invariants and the intent's why are read by the same user.
     expect(validateManifest({ ...ONE, acceptance_criteria: [{ id: "c1", what: "Fixes #9" }] }).issues.map((i) => i.path)).toEqual(["acceptance_criteria[0].what"]);
     expect(validateManifest({ ...ONE, acceptance_criteria: [{ id: "c1", what: "It shows media:shot" }] }).issues.map((i) => `${i.path} ${i.message}`)).toEqual([
@@ -333,8 +338,8 @@ describe("an evaluation with a manifest", () => {
     expect(notes.get("diagram:flow")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked diagram flow." }]);
     expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify", "approach"]);
     expect(done.agents[0]!.result!.runs).toEqual([
-      { evidence: "t", result: "pass", output: "Ran t.", media: [] },
-      { evidence: "e2", result: "pass", output: "Ran e2.", media: [] },
+      { evidence: "t", result: "pass", output: "Ran t.", media: [], script: [] },
+      { evidence: "e2", result: "pass", output: "Ran e2.", media: [], script: [] },
     ]);
     expect(done.agents[1]!.result!.runs).toEqual([]);
   });
@@ -347,7 +352,7 @@ describe("an evaluation with a manifest", () => {
     const evals = new Evals(repo.dir);
     const manifest = {
       ...ONE,
-      evidence: [{ proves: ["c1"], how: "node checks/check-prepare.mjs && node other/check-prepare.mjs", expect: "Both print ok", files: ["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"] }],
+      evidence: [{ proves: ["c1"], how: "node checks/check-prepare.mjs && node other/check-prepare.mjs", expect: "Both print ok", shows: "What both print", files: ["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"] }],
     };
     const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest, manifestDir: repo.dir }).evaluation;
     const v = e.manifest!.evidence[0]!;
@@ -385,6 +390,77 @@ describe("an evaluation with a manifest", () => {
     expect(stored).toEqual(["a1-run-2-list.png"]);
     expect(readFileSync(evals.file(e.id, stored[0]!), "utf8")).toBe("png");
     expect(readFileSync(carried, "utf8")).toBe("carried");
+  });
+
+  it("keeps the script that makes a human proof, and gives it to the next pass while the evidence's steps stay the same", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
+    const pass = () => {
+      const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+      return { r: r!, prompt: readFileSync(r!.prompt, "utf8") };
+    };
+    const first = pass();
+    expect(first.prompt).not.toContain("## The scripts of an earlier pass");
+    mkdirSync(join(first.r.checkout, ".lr-runs"), { recursive: true });
+    writeFileSync(join(first.r.checkout, ".lr-runs", "list.spec.ts"), "test('list')");
+    mkdirSync(join(first.r.checkout, ".lr-runs", "data"));
+    writeFileSync(join(first.r.checkout, ".lr-runs", "data", "list.json"), "[]");
+    // Each run fails: the next pass runs the evidence again, with its script.
+    const submitFailed = (p: { r: { agent: string }; prompt: string }, script: string[]) => {
+      const result = fakeResult(p.prompt, ["verify"]);
+      const failed = { evidence: "e1", result: "fail", output: "The list is empty.", media: [], script };
+      const context = result.context.map((c) => (c.item === "proof:c1" ? { ...c, score: 0, note: "The list is empty: nothing to see." } : c));
+      return evals.submit(e.id, p.r.agent, JSON.stringify({ ...result, context, runs: [failed] }));
+    };
+    const scriptsOf = (prompt: string) => prompt.split("## The scripts of an earlier pass")[1]?.split("\n## ")[0] ?? "";
+    const done = submitFailed(first, [".lr-runs/list.spec.ts", ".lr-runs/data/list.json"]);
+    const stored = done.agents[0]!.result!.runs![0]!.script;
+    // The script keeps its place beside its test data.
+    expect(stored).toEqual(["a1-e1-script/.lr-runs/list.spec.ts", "a1-e1-script/.lr-runs/data/list.json"]);
+    expect(readFileSync(evals.file(e.id, stored[0]!), "utf8")).toBe("test('list')");
+    expect(readFileSync(evals.file(e.id, stored[1]!), "utf8")).toBe("[]");
+    // A stored name keeps a folder's leading dot, never a folder that leads out.
+    for (const name of ["a1-e1-script/.lr-runs/list.spec.ts", "a1-run-1-list.png"]) expect(STORED_NAME.test(name)).toBe(true);
+    for (const name of ["a1/../x", "a1/./x", "a1/..", ".lr-runs/x", "a1//x"]) expect(STORED_NAME.test(name)).toBe(false);
+    // The page shows a stored script by the path it had in the checkout, whatever the storage rule.
+    for (const [rel, shown] of [[".lr-runs/data/list.spec.ts", "data/list.spec.ts"], [".lr-runs/page.spec.ts", "page.spec.ts"]]) {
+      const stored = storedScriptName("a1", "e 1", rel!);
+      expect(STORED_NAME.test(stored)).toBe(true);
+      expect(scriptShownName(stored)).toBe(shown);
+    }
+
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
+    const second = pass();
+    expect(second.prompt).toContain(`## The scripts of an earlier pass`);
+    expect(second.prompt).toContain(`- e1: ${join(evals.filesDir(e.id), "a1-e1-script", ".lr-runs", "list.spec.ts")}, ${join(evals.filesDir(e.id), "a1-e1-script", ".lr-runs", "data", "list.json")}`);
+
+    // A script outside .lr-runs/ is refused: the next pass would copy it over the branch's own file.
+    writeFileSync(join(second.r.checkout, "list.spec.ts"), "test('tracked')");
+    expect(() => submitFailed(second, ["list.spec.ts"])).toThrow(/gives a script outside \.lr-runs\/: list\.spec\.ts/);
+    // The latest script saved for an evidence item is the one the next pass gets.
+    mkdirSync(join(second.r.checkout, ".lr-runs"), { recursive: true });
+    writeFileSync(join(second.r.checkout, ".lr-runs", "list-fixed.spec.ts"), "test('fixed')");
+    const fixed = submitFailed(second, [".lr-runs/list-fixed.spec.ts"]).agents.find((a) => a.id === second.r.agent)!;
+    expect(fixed.result!.runs![0]!.script).toEqual([`${second.r.agent}-e1-script/.lr-runs/list-fixed.spec.ts`]);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
+    const third = pass();
+    expect(scriptsOf(third.prompt)).toContain("list-fixed.spec.ts");
+    expect(scriptsOf(third.prompt)).not.toContain("list.json");
+    // A pass that saves no script leaves the latest one to the next.
+    submitFailed(third, []);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
+    expect(scriptsOf(pass().prompt)).toContain("list-fixed.spec.ts");
+
+    // A new shows: the old script no longer makes the proof it asks for.
+    evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: { ...ONE, evidence: [{ ...ONE.evidence[0], shows: "A video of the list" }] }, manifestDir: repo.dir });
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }], true);
+    expect(pass().prompt).not.toContain("## The scripts of an earlier pass");
+
+    // New steps: the old script no longer makes the proof they ask for.
+    evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: { ...ONE, evidence: [{ ...ONE.evidence[0], how: "npm test -- --all" }] }, manifestDir: repo.dir });
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }], true);
+    expect(pass().prompt).not.toContain("## The scripts of an earlier pass");
   });
 
   it.each([

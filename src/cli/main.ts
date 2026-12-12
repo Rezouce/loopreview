@@ -6,7 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isProofItem, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
@@ -86,8 +86,9 @@ export const IMPACT_USAGE = `  lr impact [--pr NUMBER|URL | --head H] [--base B]
 /** The usage of lr verify, in lr help and alone in lr help verify. */
 export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--replace] [--json]
       One pass of verify on the branch's analysis: does the change do what was asked? It runs the
-      evidence, checks that the acceptance criteria cover the request and judges the decisions; it
-      does not judge the code. It writes verify's brief: the analysis, verify's earlier remarks
+      evidence, makes each acceptance criterion's human proof (what a reader sees on the page) and
+      checks it ✓ or ✗, checks that the acceptance criteria cover the request and judges the
+      decisions; it does not judge the code. A ✗ opens a remark to fix. It writes verify's brief: the analysis, verify's earlier remarks
       with their states, and the owner's answers (lr respond), each to judge. Evidence that passed
       in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
       branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
@@ -177,8 +178,8 @@ ${IMPACT_USAGE}
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
   lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with the
-                              decisions, the coverage, the criteria, the invariants and each evidence
-                              run, then the remarks by who acts next: those the user settles, those
+                              decisions, the coverage, the criteria, each criterion's human proof
+                              (✓ or ✗), the invariants and each evidence run, then the remarks by who acts next: those the user settles, those
                               to fix, worst first, each with its number, state and fix, the minor
                               ones, those waiting for a reviewer's verdict, and the closed ones.
                               --markdown: the remarks as a table to send the user as is, each
@@ -364,7 +365,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
   const groups = sortRemarks(e, shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
-    (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+    (r) => `| [${r.number}](${link(r.number)}) | ${isProofItem(r.item) ? "✗" : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
@@ -425,7 +426,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   out(`Impact: ${impactLine(e, tip)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
-    out(`${bar(r.score)}/10  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
+    out(`${isProofItem(r.item) ? "     ✗" : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /** What the owner does next: answer what the reviewer said last, else apply the fix. */
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;
@@ -461,13 +462,14 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
+        const mark = kind !== "proof" ? `${bar(low)}/10` : low === undefined ? "     –" : low >= MAX_SCORE ? "     ✓" : "     ✗";
         if (low === undefined || low >= MAX_SCORE) {
-          out(`${bar(low)}/10  ${named}${ran}\n`);
+          out(`${mark}  ${named}${ran}\n`);
           continue;
         }
         const remark = byItem.get(t.item);
         const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : "";
-        out(`${bar(low)}/10  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
+        out(`${mark}  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }
   }

@@ -1,5 +1,5 @@
 import { hasAnalysis, RUNNERS, type Evaluation, type Remark } from "../src/core/model.ts";
-import { badge, esc, scoreVar, statusTag } from "../src/core/html.ts";
+import { esc, remarkBadge, scoreVar, statusTag } from "../src/core/html.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import type { PageData } from "../src/core/page.ts";
 import { GROUP_ORDER, sortRemarks, type RemarkGroup } from "../src/core/remarks.ts";
@@ -22,7 +22,7 @@ export function agentsLine(e: Evaluation): string {
 
 /** A remark: a row that links to its own page, with its number, score, criterion, title and state. */
 export function remarkRow(r: Remark): string {
-  return `<a class="row2" style="${scoreVar(r.score, r.minimum)}" href="${remarkHref(r.number)}"><span class="pn mono">${r.number}</span>${badge(r.score, "s", undefined, r.minimum)}<span class="chip">${esc(critName(r.criterion))}</span><span class="rt">${esc(r.title)}</span>${statusTag(r)}<span class="go" aria-hidden="true">›</span></a>`;
+  return `<a class="row2" style="${scoreVar(r.score, r.minimum)}" href="${remarkHref(r.number)}"><span class="pn mono">${r.number}</span>${remarkBadge(r, "s")}<span class="chip">${esc(critName(r.criterion))}</span><span class="rt">${esc(r.title)}</span>${statusTag(r)}<span class="go" aria-hidden="true">›</span></a>`;
 }
 
 const listCard = (title: string, hint: string, list: Remark[], empty = "") =>

@@ -31,12 +31,34 @@ export const DEFAULT_MINIMUM = 8;
 export const VERIFY = "verify";
 
 /** The kinds of manifest item verify scores. */
-export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
+export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence", "proof"] as const;
+
+/** Whether a verify item is a criterion's human proof: a check, shown or missing, not a score. */
+export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
+
+/** Where verify saves what it makes in its checkout: screenshots, and the scripts the next pass runs again. */
+export const RUNS_DIR = ".lr-runs";
+
+/** A file name lr stores: only letters, digits, dots and dashes, starting with a letter or digit. */
+export const safeFileName = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+// A path part keeps its leading dots (.lr-runs): never . or .., which a path inside the checkout does not have.
+const keepDots = (part: string) => (/^\.+$/.test(part) ? "file" : part.replace(/[^\w.-]+/g, "-").replace(/^-+/, "") || "file");
+
+/** Where a script verify saved is stored in the evaluation: a folder of its run, then its path in the reviewer's checkout. */
+export const storedScriptName = (agent: string, evidence: string, rel: string) =>
+  [`${agent}-${safeFileName(evidence)}-script`, ...rel.split(/[\\/]/).map(keepDots)].join("/");
+
+/** A stored script's name as its reader knows it: its path in the checkout, without the run folder nor .lr-runs/. */
+export const scriptShownName = (stored: string) => {
+  const rel = stored.split("/").slice(1).join("/");
+  return (rel.startsWith(`${RUNS_DIR}/`) ? rel.slice(RUNS_DIR.length + 1) : rel) || stored;
+};
 
 /**
  * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
- * whether the owner's decisions hold for the user. It scores no part of the code and reports no
+ * whether the owner's decisions hold for the user, and whether each criterion has a human proof:
+ * what a reader sees on the page, without running anything, showing it working. It scores no part of the code and reports no
  * finding: its verdict is on the Analysis tab, and the other criteria wait for it.
  */
 export const VERIFY_CRITERION: Criterion = {
@@ -52,8 +74,9 @@ Check only what the branch can show in your checkout: what it does when run. The
 - The acceptance criteria as a whole (coverage:intent): together, do they cover the intent? 10 only when every thing the request asks is one of them, and every criterion and invariant has evidence that passed. A thing the request asks that no criterion states scores low: name the criterion to add.
 - Each acceptance criterion (acceptance_criterion:<id>): one thing the user sees or can do. Score it from the runs of the evidence that proves it: 10 only when one of them passed and you saw it show this criterion working. Low when that evidence fails, or shows less than the criterion says.
 - Each invariant (invariant:<id>): behaviour that must still hold after the change. Do not check it by reading the code: score it from the runs of the evidence that proves it, as for a criterion. Evidence that does not exercise the invariant proves nothing: score it low and say what to run.
+- Each acceptance criterion's human proof (proof:<id>): what a reader sees on the page, without running anything, that shows the criterion working. You make it while you run the evidence that proves the criterion, as its \`shows\` says, in the form that makes it plain: screenshots for how a screen looks, a video for an interaction or a sequence of steps, the command's output for a command, a measure for a speed or a size, the file itself for a generated document. A passing test is no human proof: it tells that a machine checked, not what one would see. Not a score but a check: 10 when what you saved shows the criterion working to a reader who never ran it, 0 when it does not. At 0, say what proof to make, and in what form, even one \`shows\` did not plan.
 - Each evidence item (evidence:<id>): run it as written, in your checkout, and record the run in \`runs\`, unless your brief lists it among the evidence that already passed. It scores 10 when it passes and shows what it proves. It scores low when it fails, when it shows less than it proves, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows only what other evidence already shows: say to remove it.
-- The summary says whether the request is met: 9 or 10 when the decisions hold, the criteria cover the intent, and the evidence of every criterion and invariant passes; lower as soon as one does not.`,
+- The summary says whether the request is met: 9 or 10 when the decisions hold, the criteria cover the intent, the evidence of every criterion and invariant passes, and every criterion's human proof is shown; lower as soon as one does not.`,
 };
 
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
@@ -235,6 +258,11 @@ export interface AgentSpec {
    * steps. The pass does not run it again; lr submit adds these runs to its result.
    */
   carried?: EvidenceRun[];
+  /**
+   * Verify: the scripts an earlier verify pass saved to make an evidence item's human proof (stored
+   * file names), by evidence id. The pass runs them again rather than finding its way in the app anew.
+   */
+  scripts?: { evidence: string; files: string[] }[];
 }
 
 /** A reviewer waits until it hands in its result with lr submit, unless the owner replaces it first. */
@@ -482,17 +510,28 @@ export interface ManifestEvidence {
   proves: string[];
   how: string;
   expect: string;
+  /**
+   * The human proof verify makes running it: what a reader sees on the page without running
+   * anything (screenshots of a screen, a video of a flow, a command's output…). Every acceptance
+   * criterion needs evidence that shows it; null for evidence a machine alone checks, such as a test.
+   */
+  shows: string | null;
   /** What running it needs (a script, test data): given to verify, not shown as the owner's documents. */
   files: string[];
   givenPaths?: string[];
 }
 
-/** Verify's run of an evidence item: its result, what it printed, and the screenshots it took (stored file names). */
+/**
+ * Verify's run of an evidence item: its result, what it printed, the screenshots and videos it
+ * took, and the script that makes them again (stored file names).
+ */
 export interface EvidenceRun {
   evidence: string;
   result: "pass" | "fail" | "not_run";
   output: string;
   media: string[];
+  /** What makes the human proof again (a Playwright script, its test data): the next verify pass runs it. */
+  script: string[];
 }
 
 /** A screenshot or a video, before and/or after the change. Paths are stored file names once imported. */

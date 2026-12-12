@@ -12,7 +12,7 @@ import type { Agent, AgentResult, Evaluation, Extract, Finding, Remark, RemarkEv
 import type { PageData } from "../src/core/page.ts";
 import { passEvents } from "./helpers.ts";
 import { deriveRemarks } from "../src/core/remarks.ts";
-import { statusTone } from "../src/core/html.ts";
+import { remarkBadge, statusTone } from "../src/core/html.ts";
 import { remarkPageHTML } from "../src/core/remark-page.ts";
 
 /** An evaluation whose agent a1 on bugs found these. */
@@ -162,8 +162,8 @@ describe("the Analysis tab", () => {
       { id: "db", what: "Comments go in the existing database", why: "Nothing new to deploy." },
     ],
     evidence: [
-      { id: "page", proves: ["post", "anon"], how: "npm run dev\nopen /articles/1", expect: "The comment under the text" },
-      { id: "empty", proves: ["empty"], how: "npm test", expect: "The test passes" },
+      { id: "page", proves: ["post", "anon"], how: "npm run dev\nopen /articles/1", expect: "The comment under the text", shows: "A screenshot of the comment" },
+      { id: "empty", proves: ["empty"], how: "npm test", expect: "The test passes", shows: "The test report" },
     ],
   }).manifest!;
   const page = (result: AgentResult | null, over: object = {}): PageData =>
@@ -194,8 +194,8 @@ describe("the Analysis tab", () => {
       { item: "evidence:empty", criterion: "verify", score: 3, note: "The test fails: an empty comment is saved." },
     ],
     runs: [
-      { evidence: "page", result: "pass", output: "", media: ["a1-run-1-page.png"] },
-      { evidence: "empty", result: "fail", output: "Expected 400, received 201", media: [] },
+      { evidence: "page", result: "pass", output: "", media: ["a1-run-1-page.png"], script: [] },
+      { evidence: "empty", result: "fail", output: "Expected 400, received 201", media: [], script: [] },
     ],
   };
 
@@ -274,6 +274,30 @@ describe("the Analysis tab", () => {
     expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
   });
 
+  it("checks each criterion's human proof, ✓ shown or ✗ missing with what to make, and links the script that makes it", () => {
+    const proofs = {
+      ...judged,
+      context: [
+        ...judged.context!,
+        { item: "proof:post", criterion: "verify", score: 10, note: "" },
+        { item: "proof:empty", criterion: "verify", score: 0, note: "Record a video of sending an empty comment." },
+      ],
+      runs: judged.runs!.map((r) => (r.evidence === "page" ? { ...r, script: ["a1-page-script/.lr-runs/page.spec.ts"] } : r)),
+    };
+    const html = analysisHTML(page(proofs), new Map());
+    expect(html).toMatch(/data-item="acceptance_criterion:post".*?<span class="tag good">✓ shown<\/span><span class="mut">Shown on the page<\/span>/s);
+    // A missing proof is in sight on the criterion's line, and says what to make under it.
+    expect(html).toMatch(/<b>An empty comment is refused<\/b><span class="tag bad">✗ missing<\/span><\/summary>/);
+    expect(html).toContain('<span class="tag bad">✗ missing</span><span class="mut">No human proof</span></div><div class="vnote">Record a video of sending an empty comment.</div>');
+    expect(html).toContain('<span class="lk">Shows</span><span>A screenshot of the comment</span>');
+    expect(html).toContain('<span class="lk">Script</span><span><a href="files/a1-page-script/.lr-runs/page.spec.ts" download>page.spec.ts</a></span>');
+    // Before verify checked it, nothing is said of it.
+    expect(analysisHTML(page(null), new Map())).not.toContain("No human proof");
+    // Its remark shows a cross, not a score: a check has none.
+    expect(remarkBadge({ item: "proof:empty", score: 0, minimum: 10 })).toContain(">✗</span>");
+    expect(remarkBadge({ item: "evidence:empty", score: 3, minimum: 10 })).toContain(">3</span>");
+  });
+
   it("follows a criterion's link to its evidence on a click", () => {
     const app = { innerHTML: "", onclick: null as unknown };
     vi.stubGlobal("document", { title: "" });
@@ -344,7 +368,7 @@ describe("a diagram", () => {
       acceptance_criteria: [{ id: "c1", what: "It works" }],
       invariants: [],
       decisions: [],
-      evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }],
+      evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" }],
       diagrams: [
         {
           id: "flow",

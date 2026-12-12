@@ -11,7 +11,7 @@ const stored = (over: Partial<Manifest> = {}): Manifest => ({
   acceptance_criteria: [{ id: "sorted", what: "The list is sorted worst first" }],
   invariants: [],
   decisions: [],
-  evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", files: [] }],
+  evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] }],
   media: [],
   diagrams: [],
   files: [],
@@ -72,7 +72,7 @@ describe("buildPrompt", () => {
   });
 
   it("has a read-only pass, verify included, run nothing of a pull request's code", () => {
-    const manifest = stored({ evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "green", files: [] }] });
+    const manifest = stored({ evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "green", shows: null, files: [] }] });
     const spec = { id: 1, base: "main", head: "lr/pr-7", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
     for (const criteria of [["bugs"], ["verify"]]) {
       const p = buildPrompt(spec, { ...agent(criteria), readOnly: true }, files);
@@ -91,7 +91,7 @@ describe("buildPrompt", () => {
       intent: { request: "Add a button.", link: null, media: "mock", why: "Users cannot find the setting.", context: "Only on the settings page." },
       invariants: [{ id: "i1", what: "The other settings keep their place", why: null }],
       decisions: [{ id: "d1", what: "The button is grey.", why: "The theme has no blue.", agreed: null, departs: true }],
-      evidence: [{ id: "v", proves: ["sorted", "i1"], how: "x", expect: "y", files: [] }],
+      evidence: [{ id: "v", proves: ["sorted", "i1"], how: "x", expect: "y", shows: null, files: [] }],
       media: [{ id: "mock", title: "Mockup", caption: "", before: null, after: "mock.png" }],
       diagrams: [{ id: "g1", title: "Button states", description: "", kind: "states", nodes: [{ id: "idle", label: "Idle", status: "added", note: "", type: null, initial: true, final: false }], edges: [] }],
       files: [{ id: "spec", title: "Design spec", caption: "", path: "spec.pdf" }],
@@ -149,7 +149,7 @@ describe("resultSchema", () => {
   it("is strict: every property required, no extra property", () => {
     const s = resultSchema(["bugs"]) as any;
     expect(s.required).toEqual(["summary", "findings", "context", "verdicts", "runs", "unconfirmed"]);
-    expect(s.properties.runs.items.required).toEqual(["evidence", "result", "output", "media"]);
+    expect(s.properties.runs.items.required).toEqual(["evidence", "result", "output", "media", "script"]);
     expect(s.properties.findings.items.required).toEqual(["criterion", "score", "title", "detail", "fix", "locations"]);
     const location = s.properties.findings.items.properties.locations.items;
     expect(location.required).toEqual(["path", "line_start", "line_end", "side", "role", "note"]);
@@ -424,9 +424,9 @@ describe("resultIssues", () => {
     const m = stored({
       invariants: [{ id: "fast", what: "The page still opens at once", why: null }],
       evidence: [
-        { id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", files: [] },
-        { id: "w", proves: ["fast"], how: "npm run perf", expect: "Under a second", files: [] },
-        { id: "x", proves: ["fast"], how: "npm run perf:cold", expect: "Under two seconds", files: [] },
+        { id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] },
+        { id: "w", proves: ["fast"], how: "npm run perf", expect: "Under a second", shows: null, files: [] },
+        { id: "x", proves: ["fast"], how: "npm run perf:cold", expect: "Under two seconds", shows: null, files: [] },
       ],
     });
     const result = (scores: Record<string, number>, runs: { evidence: string; result: "pass" | "fail" | "not_run" }[]) => ({
@@ -434,7 +434,7 @@ describe("resultIssues", () => {
       findings: [],
       context: ["coverage:intent", "acceptance_criterion:sorted", "invariant:fast", "evidence:v", "evidence:w", "evidence:x"].map((item) => ({ item, criterion: "verify", score: scores[item] ?? 10, note: (scores[item] ?? 10) < 10 ? "It fails." : "" })),
       verdicts: [],
-      runs: runs.map((r) => ({ ...r, output: "Ran it.", media: [] })),
+      runs: runs.map((r) => ({ ...r, output: "Ran it.", media: [], script: [] })),
       unconfirmed: [],
     });
     const passed = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }, { evidence: "x", result: "pass" as const }];
@@ -448,16 +448,68 @@ describe("resultIssues", () => {
     ]);
   });
 
+  it("takes a human proof as a check: shown only at 10, by a run that passed and saved something to see; missing at 0, with what to make", () => {
+    const m = stored({
+      evidence: [
+        { id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] },
+        { id: "s", proves: ["sorted"], how: "npm run dev, open /", expect: "The worst first", shows: "Screenshots of the list", files: [] },
+      ],
+    });
+    const result = (proof: number, run: { result: "pass" | "fail"; output: string; media: string[] }) => ({
+      summary: [{ criterion: "verify", score: proof === 10 ? 10 : 6, summary: proof === 10 ? "" : "Nothing shows the list." }],
+      findings: [],
+      context: [{ item: "proof:sorted", criterion: "verify", score: proof, note: proof === 10 ? "" : "Take a screenshot of the sorted list." }],
+      verdicts: [],
+      runs: [
+        { evidence: "v", result: "pass" as const, output: "Passed.", media: [], script: [] },
+        { evidence: "s", ...run, script: [] },
+      ],
+      unconfirmed: [],
+    });
+    const shot = { result: "pass" as const, output: "", media: [".lr-runs/list.png"] };
+    expect(resultIssues(result(10, shot), ["verify"], m)).toEqual([]);
+    expect(resultIssues(result(0, { result: "fail", output: "The page is blank.", media: [] }), ["verify"], m)).toEqual([]);
+    // Neither a score between nor a check the runs do not back.
+    expect(resultIssues(result(7, shot), ["verify"], m)).toEqual(["proof:sorted is a check, not a score: 10 when shown, 0 when missing"]);
+    expect(resultIssues(result(10, { result: "fail", output: "The page is blank.", media: [] }), ["verify"], m)).toEqual([
+      "proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: score 0",
+    ]);
+    // A passing test that shows nothing to a reader is no human proof.
+    const tested = { ...result(10, shot), runs: [{ evidence: "v", result: "pass" as const, output: "Passed.", media: [], script: [] }, { evidence: "s", result: "not_run" as const, output: "No browser.", media: [], script: [] }] };
+    expect(resultIssues(tested, ["verify"], m)).toContain("proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: score 0");
+  });
+
+  it("asks verify to make each human proof as shows says, to save its script, and to run again the scripts of an earlier pass", () => {
+    const m = stored({ evidence: [{ id: "s", proves: ["sorted"], how: "npm run dev, open /", expect: "The worst first", shows: "Screenshots of the list, desktop and mobile", files: [] }] });
+    const spec = { id: 1, base: "main", head: "feature", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: [VERIFY_CRITERION], agents: [], manifest: m };
+    const agent: AgentSpec = { id: "a1", runner: "claude", model: null, criteria: ["verify"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0, scripts: [{ evidence: "s", files: ["a1-s-script/.lr-runs/list.spec.ts", "a1-s-script/.lr-runs/data/list.json"] }] };
+    const prompt = buildPrompt(spec, agent, [], [], { filesDir: "/f" });
+    expect(prompt).toContain("Shows (its human proof): Screenshots of the list, desktop and mobile");
+    expect(prompt).toContain("  - verify → proof:sorted");
+    expect(prompt).toContain("give it in the run's `script`");
+    expect(prompt).toContain("## The scripts of an earlier pass");
+    expect(prompt).toContain("- s: /f/a1-s-script/.lr-runs/list.spec.ts, /f/a1-s-script/.lr-runs/data/list.json");
+    expect(prompt).toContain("copy that folder's content to the root of your checkout");
+    expect(prompt).toContain("A passing test is no human proof");
+    // A pass that runs nothing of the code gets no script to run, and says why each proof is missing.
+    const readOnly = buildPrompt(spec, { ...agent, readOnly: true }, [], [], { filesDir: "/f" });
+    expect(readOnly).not.toContain("## The scripts of an earlier pass");
+    expect(readOnly).toContain("Check each human proof 0, its note saying the proof was not made because the pull request's code is not run");
+    // Nor does evidence that already passed on this commit: it is not run again.
+    const carried = { evidence: "s", result: "pass" as const, output: "The worst first.", media: ["a1-run-1-list.png"], script: [] };
+    expect(buildPrompt(spec, { ...agent, carried: [carried] }, [], [], { filesDir: "/f" })).not.toContain("## The scripts of an earlier pass");
+  });
+
   it("reads verify's runs by the evidence's id, its own only", () => {
     const raw = {
       summary: [{ criterion: "verify", score: 10, summary: "" }],
       findings: [],
       context: [],
       verdicts: [],
-      runs: [{ evidence: "evidence:v", result: "pass", output: "Passed.", media: [] }, { evidence: "nope", result: "pass", output: "", media: [] }],
+      runs: [{ evidence: "evidence:v", result: "pass", output: "Passed.", media: [], script: [] }, { evidence: "nope", result: "pass", output: "", media: [], script: [] }],
       unconfirmed: [],
     };
-    expect(parseResult(raw, NO_CODE, ["verify"], stored(), []).runs).toEqual([{ evidence: "v", result: "pass", output: "Passed.", media: [] }]);
+    expect(parseResult(raw, NO_CODE, ["verify"], stored(), []).runs).toEqual([{ evidence: "v", result: "pass", output: "Passed.", media: [], script: [] }]);
     expect(parseResult({ ...raw, summary: [{ criterion: "bugs", score: 9, summary: "x" }] }, NO_CODE, ["bugs"], stored(), []).runs).toEqual([]);
   });
 
@@ -474,7 +526,7 @@ describe("resultIssues", () => {
       findings: [],
       context: ["decision:asked", "decision:quoted", "decision:inside", "coverage:intent", "acceptance_criterion:sorted", "evidence:v"].map((item) => ({ item, criterion: "verify", score: 10, note: "" })),
       verdicts: [],
-      runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [] }],
+      runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [], script: [] }],
       unconfirmed: ["decision:asked", "inside", "nope"],
     };
     const r = parseResult(raw, NO_CODE, ["verify"], m, [VERIFY_CRITERION]);
