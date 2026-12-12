@@ -36,6 +36,21 @@ export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "in
 /** Whether a verify item is a criterion's human proof: a check, shown or missing, not a score. */
 export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
 
+const SCRIPT_RUNS = ".lr-runs/";
+const cleanPart = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+// A path part keeps its leading dots (.lr-runs): never . or .., which a path inside the checkout does not have.
+const keepDots = (part: string) => (/^\.+$/.test(part) ? "file" : part.replace(/[^\w.-]+/g, "-").replace(/^-+/, "") || "file");
+
+/** Where a script verify saved is stored in the evaluation: a folder of its run, then its path in the reviewer's checkout. */
+export const storedScriptName = (agent: string, evidence: string, rel: string) =>
+  [`${agent}-${cleanPart(evidence)}-script`, ...rel.split(/[\\/]/).map(keepDots)].join("/");
+
+/** A stored script's name as its reader knows it: its path in the checkout, without the run folder nor .lr-runs/. */
+export const scriptShownName = (stored: string) => {
+  const rel = stored.split("/").slice(1).join("/");
+  return (rel.startsWith(SCRIPT_RUNS) ? rel.slice(SCRIPT_RUNS.length) : rel) || stored;
+};
+
 /**
  * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and

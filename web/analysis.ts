@@ -3,7 +3,7 @@
 
 import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { hasAnalysis, VERIFY } from "../src/core/model.ts";
+import { hasAnalysis, scriptShownName, VERIFY } from "../src/core/model.ts";
 import { badge, checkTag, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
@@ -62,14 +62,11 @@ interface RunState {
 
 const runTag = (run: EvidenceRun | undefined, s: RunState) => (run ? `<span class="tag ${RUN[run.result][0]}">${RUN[run.result][1]}</span>` : `<span class="st claimed">${s.waiting}</span>`);
 
-/** A saved script's name as its reader knows it: where it sat under .lr-runs, without the folder lr stores it in. */
-const scriptName = (stored: string) => stored.split("/").slice(1).join("/").replace(/^\.lr-runs\//, "") || stored;
-
 /** What verify saw running an evidence item: its screenshots and output, and the script that makes them again. */
 const runHTML = (v: ManifestView, run: EvidenceRun | undefined, alt: string) =>
   run
     ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}${
-        run.script?.length ? `<div class="look"><span class="lk">Script</span><span>${run.script.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(scriptName(f))}</a>`).join(" ")}</span></div>` : ""
+        run.script?.length ? `<div class="look"><span class="lk">Script</span><span>${run.script.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(scriptShownName(f))}</a>`).join(" ")}</span></div>` : ""
       }`
     : "";
 

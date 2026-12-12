@@ -37,6 +37,7 @@ import {
   type Extract,
   type Side,
   hasAnalysis,
+  storedScriptName,
 } from "./model.ts";
 import { contextItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
 import { validateResponses } from "./responses.ts";
@@ -964,9 +965,7 @@ lr help manifest gives the format, with an example.`);
       while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
       return name;
     };
-    // Its path keeps its leading dots (.lr-runs): never . or .., which relative() does not give inside the checkout.
-    const keepDot = (part: string) => (/^\.+$/.test(part) ? "file" : part.replace(/[^\w.-]+/g, "-").replace(/^-+/, "") || "file");
-    const asScript = (run: EvidenceRun, _source: string, rel: string) => [`${agent}-${clean(run.evidence)}-script`, ...rel.split(/[\\/]/).map(keepDot)].join("/");
+    const asScript = (run: EvidenceRun, _source: string, rel: string) => storedScriptName(agent, run.evidence, rel);
     const copy = (run: EvidenceRun, p: string, named: (run: EvidenceRun, source: string, rel: string) => string) => {
         if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
         const file = isAbsolute(p) ? resolve(p) : resolve(root, p);

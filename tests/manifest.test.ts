@@ -5,7 +5,7 @@ import { Evals, STORED_NAME } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { validateResponses } from "../src/core/responses.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
-import { VERIFY_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA, scriptShownName, storedScriptName } from "../src/core/model.ts";
 import { contextNotes, proofOf } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, NO_CODE, review, type Repo } from "./helpers.ts";
 
@@ -419,6 +419,12 @@ describe("an evaluation with a manifest", () => {
     // A stored name keeps a folder's leading dot, never a folder that leads out.
     for (const name of ["a1-e1-script/.lr-runs/list.spec.ts", "a1-run-1-list.png"]) expect(STORED_NAME.test(name)).toBe(true);
     for (const name of ["a1/../x", "a1/./x", "a1/..", ".lr-runs/x", "a1//x"]) expect(STORED_NAME.test(name)).toBe(false);
+    // The page shows a stored script by the path it had in the checkout, whatever the storage rule.
+    for (const [rel, shown] of [[".lr-runs/data/list.spec.ts", "data/list.spec.ts"], ["e2e/page.spec.ts", "e2e/page.spec.ts"]]) {
+      const stored = storedScriptName("a1", "e 1", rel!);
+      expect(STORED_NAME.test(stored)).toBe(true);
+      expect(scriptShownName(stored)).toBe(shown);
+    }
 
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
     const second = pass();
