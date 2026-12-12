@@ -2,7 +2,7 @@
 // reviewers' text, and a score in its colour.
 
 import { STATE_LABEL, isClosed, isProofItem, type Remark } from "./model.ts";
-import { scoreHue } from "./scores.ts";
+import { remarkGood, scoreHue } from "./scores.ts";
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -21,7 +21,7 @@ export const checkTag = (shown: boolean, tip?: string) =>
 
 /** A remark's score in its colour, or ✗ for a missing human proof: a check has no score. */
 export const remarkBadge = (r: Pick<Remark, "score" | "blocking" | "item">, extra = "") =>
-  isProofItem(r.item) ? `<span class="sc ${extra}" style="${scoreVar(0)}" title="A human proof is missing">✗</span>` : badge(r.score, extra, undefined, r.blocking ? 10 : 0);
+  isProofItem(r.item) ? `<span class="sc ${extra}" style="${scoreVar(0)}" title="A human proof is missing">✗</span>` : badge(r.score, extra, undefined, remarkGood(r));
 
 /** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
 export const badge = (score: number | null, extra = "", tip?: string, good?: number) =>

@@ -1065,7 +1065,7 @@ const BRIEF = "brief-";
 const briefFile = (n: number) => `${BRIEF}${n}.json`;
 
 /** The shape of the stored evaluations: one an older lr wrote is left alone, and the branch gets a new one. */
-const FORMAT = 2;
+const FORMAT = 3;
 
 /** What never changes in an evaluation: its branch and target. */
 interface StoredBranch {
