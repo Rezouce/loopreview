@@ -85,10 +85,12 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Names say what things are; functions do one thing and stay short.
 - A comment is a last resort. For each comment the change adds, look for a way to do without it: a clearer name, a smaller function, a type, a test that shows the case. When one exists, it is a finding that names it, even when neighbouring files comment as much.
 - A comment that says what the code does is a finding: rewrite the code so that it says it itself. Only a reason the code cannot show stays a comment (a constraint, a trade-off, a surprising case), kept short.
-- No duplication of code that already exists in the project (search for it).
+- Search the repository for duplicated rules, regexes, formatters, normalizers or helpers the change copies instead of reusing.
+- Check type assertions (\`as\`, \`!\`, casts) and unchecked deserialization of stored or external data: a cast that hides unvalidated fields misleads callers and masks bugs.
+- Flag deprecated APIs, options or CI actions that emit warnings or rely on deprecated runtimes.
 - The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
 - Run the project's linters and type checker when it has them.
-- Code that will lead its next maintainer into a bug misleads the maintainer: two copies of one rule (a change to one will miss the other), a name that says the opposite of what the code does. A comment the code could do without, a name to sharpen, a blank line: polish.`,
+- Code that will lead its next maintainer into a bug misleads the maintainer: two copies of one rule (a change to one will miss the other), a detached or false comment, an unsafe cast hiding missing validation, a name that says the opposite of what the code does. A comment the code could do without, a name to sharpen, a blank line: polish.`,
   },
   {
     id: "architecture",
@@ -138,6 +140,8 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
 - Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, check out the base commit in your checkout, detached (git checkout --detach with the commit id your instructions give for the base, not the base branch, whose tip may have moved), install again when its dependencies differ, build, and run it again, to tell a regression from an old failure. Then do the same to come back to the head.
+- Inspect every removal, allowlist, narrowed capability, relaxed validation or rewritten doc/skill in the diff: check what worked on the base under another platform or setup (Windows/PowerShell vs Bash, fork remotes, detached HEAD, existing worktrees) or on invalid input, and now stops working.
+- Check sibling commands, routes and screens: when the change adds or modifies one path, verify it preserves the conventions and invariants its siblings rely on (default target selection, evaluation reuse, read-only enforcement, error handling).
 - Outside: some users are not in the repository, so a search finds none. A changed thing has such users when it is documented (README, help, changelog), exported by the package's entry point, read from outside (command-line arguments, environment variables, configuration files), written to disk or a database and read back later, or served over the network (routes, messages, webhooks). Changing one is a regression unless the request asks for it or the manifest declares it.
 - Stored data: what the base wrote, the new code must still read. A schema or format change needs a migration: check that it loses no data and, when the project undoes migrations, that it can be undone. When the project runs several versions at once during a deploy, check that the base's code still works on the new schema.
 - A removal the request asks for is not a regression; an unasked one is.
@@ -150,8 +154,8 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     blocks: AT_ANY_REACH,
     question: "Would a test fail if someone broke this change?",
     guide: `Judge the tests, not the code: would they catch this change breaking? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
-- Find the tests of each change by reading: search the test files for the functions, commands and messages the change touches.
-- Prove it by mutation, on the code the change adds or modifies only: at most 5 mutations, the riskiest first (invert a condition, move a boundary, remove a call, return early). Write them all at once, each behind its own switch (\`process.env.MUTANT === "3" ? mutated : original\`, or the same in the project's language). Then, in one command and all at the same time, run for each mutant the tests you found for its line: their files, and each test by its own title, never by the name of the group it is in (\`vitest run <file> -t\`, \`pytest <file> -k\`, \`go test <package> -run\`, \`phpunit <file> --filter\`…), and each set of those tests once with no mutant, on its own: they must pass, or a failure proves nothing, and a run where no test ran proves nothing either. A mutant is caught only by a test that fails on what it checks, not on its setup. When the tests share something (a database, a fixed port, a file), run the mutants one after another instead. Undo every mutation before you finish.
+- List what the change makes the code do: each behaviour, option, default, output and error message, and each state it handles (a second run, what an earlier command left behind, a failure half-way). Find the tests of each by reading: search the test files for the functions, commands and messages it touches. A behaviour no test reaches is a finding without a mutation.
+- Prove the rest by mutation, on the code the change adds or modifies only: at most 5 mutations, the riskiest of each behaviour first, on as many behaviours as you can (invert a condition, move a boundary, remove a call, return early). Write them all at once, each behind its own switch (\`process.env.MUTANT === "3" ? mutated : original\`, or the same in the project's language). Then, in one command and all at the same time, run for each mutant the tests you found for its line: their files, and each test by its own title, never by the name of the group it is in (\`vitest run <file> -t\`, \`pytest <file> -k\`, \`go test <package> -run\`, \`phpunit <file> --filter\`…), and each set of those tests once with no mutant, on its own: they must pass, or a failure proves nothing, and a run where no test ran proves nothing either. A mutant is caught only by a test that fails on what it checks, not on its setup. When the tests share something (a database, a fixed port, a file), run the mutants one after another instead. Undo every mutation before you finish.
 - A mutation the tests you ran do not catch is a finding: say what you changed, the tests you ran on it, and the test that would catch it. When the owner disputes it by naming a test that catches it, run that test on the mutation.
 - Each behaviour is tested at the right level: logic in unit tests, the wiring between modules in integration tests, a user flow end to end when the project has such tests. A flow tested only through mocks of the project's own modules counts as untested.
 - New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run that test alone.
@@ -203,11 +207,13 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     blocks: FOR_MAINTAINERS,
     question: "Do the docs still describe what the code does?",
     guide: `Compare what the docs say with what the code now does.
-- Find every doc that mentions what changed (search by name, flag, command, option): README, help text, docs folder, changelog, glossary, decision records, code comments, examples.
+- Start with the base. List the old names, paths, defaults and claims of exclusivity the change invalidates. Search for those too, including in unchanged files, test headers and comments above inserted code.
+- For each changed entry point, compare the options and outcomes its implementation accepts with its own help, examples and the steps in the user or agent guide. Check where each step leads. Report the specific contradiction or missing step a reader would encounter.
+- Find every doc that mentions what changed (search by name, flag, command, option): README, inline CLI help strings and help modules, docs folder, changelog, glossary, decision records, agent skills, code comments, examples.
 - Each statement there still holds: names, defaults, steps, outputs, examples. Run an example when you can.
 - A new behaviour that users or the next developer need to know is documented where they would look.
 - The docs the change writes say what the code does, no more: no promised feature, no stale option.
-- A doc that now says something false, or a behaviour its readers need documented nowhere, misleads them: normal users for the README, the help, the skill or the glossary; the maintainer for a code comment or a developer guide. A sentence to complete slows them. A doc outside the diff is reported with its file.`,
+- A doc that now says something false (including a doc comment detached onto the wrong symbol), or a behaviour its readers need documented nowhere, misleads them: normal users for the README, the help, the skill or the glossary; the maintainer for a code comment or a developer guide. A sentence to complete slows them. A doc outside the diff is reported with its file.`,
   },
 ];
 

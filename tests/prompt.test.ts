@@ -501,7 +501,7 @@ describe("the tests reviewer's prompt", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [agent(["tests"])] };
     const p = buildPrompt(spec, agent(["tests"]), files);
     expect(p).toContain("never the whole suite or a whole test file, and never the project's mutation tool");
-    expect(p).toContain("on the code the change adds or modifies only: at most 5 mutations, the riskiest first");
+    expect(p).toContain("on the code the change adds or modifies only: at most 5 mutations, the riskiest of each behaviour first");
     expect(p).toContain("each behind its own switch");
     expect(p).toContain("in one command and all at the same time");
     expect(p).toContain("each test by its own title, never by the name of the group it is in");
