@@ -124,7 +124,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   };
   const trackVerifyItem = (r: Remark) => {
     if (!r.item) return;
-    if (r.state === "dispute_accepted" && r.ruling === "accepted") acceptedAs.set(r.item, lastDefinition.get(r.item));
+    if (isUserAccepted(r)) acceptedAs.set(r.item, lastDefinition.get(r.item));
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
@@ -192,6 +192,9 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
 }
 
 
+/** A dispute the reviewer refused, that the user then accepted. */
+export const isUserAccepted = (r: Pick<Remark, "state" | "ruling">) => r.state === "dispute_accepted" && r.ruling === "accepted";
+
 /**
  * Verify's items the user accepted as they are: a dispute verify refused, that the user settled in
  * the owner's favour, and still in force: the latest remark on the item. Once the item changes and
@@ -200,7 +203,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
 export function userAcceptedItems(remarks: Remark[]): Set<string> {
   const latest = new Map<string, Remark>();
   for (const r of remarks) if (r.criterion === VERIFY && r.item) latest.set(r.item, r);
-  return new Set([...latest].filter(([, r]) => r.state === "dispute_accepted" && r.ruling === "accepted").map(([item]) => item));
+  return new Set([...latest].filter(([, r]) => isUserAccepted(r)).map(([item]) => item));
 }
 
 /** The owner's latest answer to a remark, when it has one. */

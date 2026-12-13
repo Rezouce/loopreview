@@ -34,7 +34,7 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
 
-/** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
+/** Verify's checks of each manifest item (`decision:<id>`…), by pass. */
 export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
 
 /** The lowest of the scores given to something, null when nobody scored it yet. */

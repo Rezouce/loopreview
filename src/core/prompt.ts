@@ -32,7 +32,7 @@ import {
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, userAcceptedItems, verdictsFor } from "./remarks.ts";
+import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, isUserAccepted, remarkLine, remarkWhere, userAcceptedItems, verdictsFor } from "./remarks.ts";
 import { proofOf, scoreOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -325,8 +325,8 @@ function acceptedSection(accepted: Remark[]): string {
  */
 function verifyAcceptedSection(accepted: Remark[], inForce: Set<string>): string {
   const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.detail}`;
-  const byVerify = accepted.filter((r) => r.ruling !== "accepted");
-  const byUser = accepted.filter((r) => r.ruling === "accepted" && inForce.has(r.item!));
+  const byVerify = accepted.filter((r) => !isUserAccepted(r));
+  const byUser = accepted.filter((r) => isUserAccepted(r) && inForce.has(r.item!));
   if (!byVerify.length && !byUser.length) return "";
   return section(
     "Remarks closed for good",
@@ -387,7 +387,7 @@ The summary of each criterion says what keeps it from ${MAX_SCORE}: lr scores it
 const itemChecking = () =>
   section(
     "How to check",
-    `Each item is a check: \`ok: true\` (✓) when it holds, \`ok: false\` (✗) when it does not. There is no score and nothing between: every ✗ is a remark the owner must fix before the change is done. lr marks the request met (✓) only when every item is ✓.
+    `Each item is a check: \`ok: true\` (✓) when it holds, \`ok: false\` (✗) when it does not. There is no score and nothing between: a doubt you can state is a ✗, and every ✗ is a remark the owner must fix before the change is done. lr marks the request met (✓) only when every item is ✓.
 Do not mark an item ✗ without a concrete reason you can state.
 Every ✗ comes with what fails, precise enough for the owner to make it ✓. lr submit refuses a ✗ without it.`,
   );
