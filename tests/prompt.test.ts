@@ -366,6 +366,9 @@ describe("resultIssues", () => {
     // A command in backticks counts as one word: a reviewer cannot split it.
     const command = "Ran `npx vitest run tests/total.test.ts -t \"adds the tax once when the cart holds two items of the same product\"` and it failed on the total.";
     expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: command }] }, ["bugs"])).toEqual([]);
+    // A sentence does not end inside a command: its period does not split it.
+    const dotted = 'Ran `vitest -t "adds the tax. once for ' + "word ".repeat(22) + 'end"` and saw the total.';
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: dotted }] }, ["bugs"])).toEqual([]);
     // A sentence too long is quoted as the reviewer wrote it, its commands included.
     const long = "Ran `a.b` then `c.d` " + "word ".repeat(24) + "end.";
     expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: long }] }, ["bugs"])).toEqual([
