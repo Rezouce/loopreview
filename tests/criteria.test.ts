@@ -60,6 +60,19 @@ describe("the criteria", () => {
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
     writeFileSync(join(repo.dir, ".loopreview", "criteria", "bugs.md"), renderCriterion(DEFAULT_CRITERIA[3]!));
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["bugs"]);
+
+    // Files an older lr criteria init wrote, with a judges line: one message names them all.
+    const folder = join(repo.dir, ".loopreview", "criteria");
+    for (const c of DEFAULT_CRITERIA.slice(0, 2)) writeFileSync(join(folder, `${c.id}.md`), renderCriterion(c).replace("name:", "judges: decision\nname:"));
+    const [a, b] = DEFAULT_CRITERIA.slice(0, 2).map((c) => `${folder.replace(/\\/g, "/")}/${c.id}.md`);
+    expect(() => loadCriteria(repo.dir, home)).toThrow(/Delete the judges line of .+, .+: an older lr criteria init wrote it/);
+    try {
+      loadCriteria(repo.dir, home);
+    } catch (e) {
+      const msg = (e as Error).message.replace(/\\/g, "/");
+      expect(msg).toContain(a!);
+      expect(msg).toContain(b!);
+    }
   });
 
   it("are stored with the evaluation, which its reviewers and its page keep to", async () => {

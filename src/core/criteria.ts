@@ -50,6 +50,9 @@ function loadFolder(dir: string): CriteriaSet {
 
 function makeSet(dir: string, files: { name: string; text: string }[]): CriteriaSet {
   if (!files.length) throw new LrError(`${dir} holds no criterion: add one Markdown file per criterion, or remove the folder.`);
+  // An older lr criteria init wrote a judges line in every file: name them all at once, not one per run.
+  const judging = files.filter(({ text }) => /^judges:/m.test(text)).map(({ name }) => `${dir}/${name}`);
+  if (judging.length) throw new LrError(`Delete the judges line of ${judging.join(", ")}: an older lr criteria init wrote it, and lr no longer reads it (only verify checks the manifest).`);
   const parsed = files.map(({ name, text }) => parseCriterion(name.slice(0, -3), text, `${dir}/${name}`));
   // Sorted by the order the files ask for, then by name (sort is stable).
   return { criteria: parsed.sort((a, b) => a.order - b.order).map((x) => x.criterion), from: dir };
