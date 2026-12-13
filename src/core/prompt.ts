@@ -325,10 +325,10 @@ function acceptedSection(accepted: Remark[]): string {
  * with hold (✓), unless the item fails anew; those the user accepted, while no later remark ends it,
  * are taken as they are. Each with what verify said last of its failure.
  */
-function verifyAcceptedSection(accepted: Remark[], inForce: Set<string>): string {
+function verifyAcceptedSection(accepted: Remark[], inForce: ReadonlyMap<string, Remark>): string {
   const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.detail}`;
   const byVerify = accepted.filter((r) => !isUserAccepted(r));
-  const byUser = accepted.filter((r) => isUserAccepted(r) && inForce.has(r.item!));
+  const byUser = accepted.filter((r) => inForce.get(r.item!) === r);
   if (!byVerify.length && !byUser.length) return "";
   return section(
     "Remarks closed for good",

@@ -515,6 +515,11 @@ describe("resultIssues", () => {
     // An acceptance a later remark on the item ended is not given.
     const after = remark({ number: 4, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", detail: "Its new test fails.", locations: [] }, "new");
     expect(buildPrompt(spec, agent(["verify"]), [], [byUser, after], { filesDir: "/f" })).not.toContain("The user accepted these as they are");
+    // Accepted again after the owner rewrote it: only the latest acceptance is given, with its failure.
+    const again = { ...byUser, number: 5, detail: "Its new test cannot run here." };
+    const twice = buildPrompt(spec, agent(["verify"]), [], [byUser, again], { filesDir: "/f" });
+    expect(twice).toContain("- acceptance_criterion:sorted: The list is sorted. The failure it was about: Its new test cannot run here.");
+    expect(twice).not.toContain("Its test cannot run here.");
     // With an open remark to judge, verify is told an item it cannot prove stays ✗: only the user takes it unproved.
     const open = remark({ number: 3, criterion: "verify", item: "invariant:i1", title: "Still fast", locations: [] }, "disputed", "We cannot run the benchmark here.");
     const judging = buildPrompt(spec, agent(["verify"], [3]), [], [open], { filesDir: "/f" });

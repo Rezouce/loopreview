@@ -249,7 +249,7 @@ describe("a reviewer's pass", () => {
     // Verify refuses a dispute on an item it cannot prove; the user takes it unproved: it stays ✗ and opens nothing.
     const kept = replay(verify("c1", "old"), disputed(1), verify("c2", "old", disagree), ruling(1, true), verify("c3", "old"), verify("c4", "old"));
     expect(kept.map((r) => r.state)).toEqual(["dispute_accepted"]);
-    expect([...userAcceptedItems(kept)]).toEqual(["acceptance_criterion:c1"]);
+    expect([...userAcceptedItems(kept).keys()]).toEqual(["acceptance_criterion:c1"]);
     // The owner changes the criterion or its evidence: it is checked anew, and a ✗ is a remark again.
     const changed = replay(verify("c5", "old"), disputed(1), verify("c6", "old", disagree), ruling(1, true), verify("c7", "new"));
     expect(changed.map((r) => r.state)).toEqual(["dispute_accepted", "new"]);

@@ -12,7 +12,7 @@ export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` :
 export interface ManifestView {
   notes: Map<string, Note[]>;
   /** Verify's items the user accepted as they are, unproved. */
-  accepted: Set<string>;
+  accepted: ReadonlyMap<string, unknown>;
   fileUrl: (name: string) => string;
   /** Items the reader opened or closed by hand, kept across redraws. */
   open: Map<string, boolean>;

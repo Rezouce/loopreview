@@ -198,12 +198,12 @@ export const isUserAccepted = (r: Pick<Remark, "state" | "ruling">) => r.state =
 /**
  * Verify's items the user accepted as they are: a dispute verify refused, that the user settled in
  * the owner's favour, and still in force: the latest remark on the item. Once the item changes and
- * fails again, its new remark ends the acceptance.
+ * fails again, its new remark ends the acceptance. Each with the remark the user settled.
  */
-export function userAcceptedItems(remarks: Remark[]): Set<string> {
+export function userAcceptedItems(remarks: Remark[]): Map<string, Remark> {
   const latest = new Map<string, Remark>();
   for (const r of remarks) if (r.criterion === VERIFY && r.item) latest.set(r.item, r);
-  return new Set([...latest].filter(([, r]) => isUserAccepted(r)).map(([item]) => item));
+  return new Map([...latest].filter(([, r]) => isUserAccepted(r)));
 }
 
 /** The owner's latest answer to a remark, when it has one. */
