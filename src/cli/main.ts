@@ -427,11 +427,13 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
     out(`${isProofItem(r.item) ? "     ✗" : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
-  /** What the owner does next: answer what the reviewer said last, else apply the fix. */
+  /** What the owner does next: answer what the reviewer said last, else judge the remark from its problem and how its reviewer knows, then apply the fix. */
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;
-    if (said) out(`        ${said}\n`);
-    else if (r.fix) out(`        → ${r.fix}\n`);
+    if (said) return out(`        ${said}\n`);
+    if (r.detail) out(`        ${r.detail}\n`);
+    if (r.howYouKnow) out(`        How we know: ${r.howYouKnow}\n`);
+    if (r.fix) out(`        → ${r.fix}\n`);
   };
   const verify = verifyStatus(e);
   const hasVerify = e.criteria.some((c) => c.id === VERIFY);

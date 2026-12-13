@@ -115,7 +115,7 @@ describe("lr", () => {
     expect(shown.out).toContain("5.   [No new bugs] Name to sharpen (src/a.ts:4) · new\n");
     expect(shown.out).not.toContain("→ Rename it.");
     expect(shown.out).toMatch(/To fix, blocking by their criterion's rule[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, not blocking by their criterion's rule[^\n]*\n.*Name to sharpen/);
-    expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        → Multiply by 3.\n");
+    expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        Doubles.\n        How we know: The factor is 2.\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ verify: 10, bugs: 3, security: 6 });
