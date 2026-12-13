@@ -125,9 +125,9 @@ questions, for a user who has not seen the code:
   trade-off accepted for a first version, something kept as is. `what` says it in one sentence;
   `why` gives the reason the reviewer will weigh. A decision that departs from the request (it
   asked otherwise, or the change does more) has `departs: true`: declare every one, verify
-  finds the undeclared ones and marks its check of the coverage of the request ✗. When a departure's reason is that the user
-  agreed, give where in `agreed` (a link, their words): without it, verify leaves it for the
-  user to confirm.
+  finds the undeclared ones and marks its check of the coverage of the request ✗. When a
+  departure's reason is that the user agreed, give where in `agreed` (a link, their words):
+  without it, verify leaves it for the user to confirm.
 - `evidence`: what proves it works. Each item names in `proves` the ids of the criteria and
   invariants it proves, says how to run it without guessing (`how`: a command, a test that fails
   on the base, steps in the app, with no Playwright version) and what one should see (`expect`),
