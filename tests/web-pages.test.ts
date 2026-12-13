@@ -267,8 +267,8 @@ describe("the Analysis tab", () => {
     expect(analysisHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
     // Several criteria score a decision: each note says which one wrote it.
     const two = { ...weak, context: [...weak.context!, { item: "decision:order", criterion: "design", score: 7, note: "The order belongs to the query." }] };
-    const architect = { id: "a2", runner: "claude", model: null, criteria: ["design"], status: "done", result: two };
-    expect(analysisHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: weak }, architect] }), new Map())).toContain('<div class="vnote"><b>verify</b>: Nothing shows product agreed. Link the ticket.<br><b>design</b>: The order belongs to the query.</div>');
+    const designer = { id: "a2", runner: "claude", model: null, criteria: ["design"], status: "done", result: two };
+    expect(analysisHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: weak }, designer] }), new Map())).toContain('<div class="vnote"><b>verify</b>: Nothing shows product agreed. Link the ticket.<br><b>design</b>: The order belongs to the query.</div>');
     // And under an invariant that does not hold, before why it must.
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
     expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);

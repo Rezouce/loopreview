@@ -366,6 +366,11 @@ describe("resultIssues", () => {
     // A command in backticks counts as one word: a reviewer cannot split it.
     const command = "Ran `npx vitest run tests/total.test.ts -t \"adds the tax once when the cart holds two items of the same product\"` and it failed on the total.";
     expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: command }] }, ["bugs"])).toEqual([]);
+    // A sentence too long is quoted as the reviewer wrote it, its commands included.
+    const long = "Ran `a.b` then `c.d` " + "word ".repeat(24) + "end.";
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: long }] }, ["bugs"])).toEqual([
+      'the `how_you_know` of the bugs finding "Double counted total" has a sentence of more than 25 words ("Ran `a.b` then `c.d` word word …"): split it',
+    ]);
     const bad = {
       ...ok,
       summary: [{ criterion: "bugs", score: 5, summary: "Same as 3.a1.2." }],
@@ -382,8 +387,8 @@ describe("resultIssues", () => {
       "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",
       "the bugs finding \"No test\" has no fix: say in one sentence what to do",
-      "the bugs finding \"Taken on trust\" does not say how you know: say what you ran and what it showed, or what the code shows",
-      "how you know the bugs finding \"Long proof\" is longer than 200 characters",
+      "the bugs finding \"Taken on trust\" has no `how_you_know`: say what you ran and what it showed, or what the code shows",
+      "the `how_you_know` of the bugs finding \"Long proof\" is longer than 200 characters",
     ]);
   });
 

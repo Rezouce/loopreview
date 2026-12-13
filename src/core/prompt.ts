@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, showingFor, unclearIn } from "./manifest.ts";
+import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, showingFor, unclearIn, withoutCode } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -700,8 +700,9 @@ const counts = (keys: string[]) => {
 /** Why a text a reviewer or an agent writes for the page would lose its reader, or "". */
 export function unplain(text: string, max: number): string {
   if (text.length > max) return `is longer than ${max} characters`;
-  // A command in backticks reads as one word: a reviewer cannot split it.
-  const long = text.replace(/`[^`]*`/g, "x").split(/(?<=[.!?])\s+/).find((s) => s.split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
+  // Sentences end outside backticks, and a command in them reads as one word: a reviewer cannot split it.
+  const sentences = text.split(/(?<=[.!?])\s+(?=(?:[^`]*`[^`]*`)*[^`]*$)/);
+  const long = sentences.find((s) => withoutCode(s).split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
   if (long) return `has a sentence of more than ${SENTENCE_WORDS} words ("${long.split(/\s+/).slice(0, 6).join(" ")} …"): split it`;
   return unclearIn(text, false);
 }
@@ -746,9 +747,9 @@ export function resultIssues(
       const detail = unplain(f.detail, FINDING_DETAIL_MAX);
       if (detail) out.push(`the detail of the ${c} finding "${f.title}" ${detail}`);
       // Without it, the owner takes the finding on trust or searches again.
-      if (!(f.howYouKnow ?? "").trim()) out.push(`the ${c} finding "${f.title}" does not say how you know: say what you ran and what it showed, or what the code shows`);
+      if (!(f.howYouKnow ?? "").trim()) out.push(`the ${c} finding "${f.title}" has no \`how_you_know\`: say what you ran and what it showed, or what the code shows`);
       const how = unplain(f.howYouKnow ?? "", HOW_YOU_KNOW_MAX);
-      if (how) out.push(`how you know the ${c} finding "${f.title}" ${how}`);
+      if (how) out.push(`the \`how_you_know\` of the ${c} finding "${f.title}" ${how}`);
     }
     for (const { v, remark } of judged) {
       const why = unplain(v.note, NOTE_MAX);

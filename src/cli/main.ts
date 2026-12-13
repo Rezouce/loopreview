@@ -180,7 +180,8 @@ ${IMPACT_USAGE}
   lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with the
                               decisions, the coverage, the criteria, each criterion's human proof
                               (✓ or ✗), the invariants and each evidence run, then the remarks by who acts next: those the user settles, those
-                              to fix, worst first, each with its number, state and fix, the minor
+                              to fix, worst first, each with its number, state, problem, how its
+                              reviewer knows and fix (or the reviewer's last objection), the minor
                               ones, those waiting for a reviewer's verdict, and the closed ones.
                               --markdown: the remarks as a table to send the user as is, each
                               number linking to the remark's page, the fixed and verified ones left out.
@@ -427,11 +428,15 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
     out(`${isProofItem(r.item) ? "     ✗" : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
-  /** What the owner does next: answer what the reviewer said last, else judge the remark from its problem and how its reviewer knows, then apply the fix. */
+  /**
+   * What the owner does next: answer what the reviewer said last, else judge the remark from its
+   * problem and how its reviewer knows, then apply the fix. A verify remark's problem is its
+   * item's note, which the verdict above shows already.
+   */
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;
     if (said) return out(`        ${said}\n`);
-    if (r.detail) out(`        ${r.detail}\n`);
+    if (!r.item && r.detail) out(`        ${r.detail}\n`);
     if (r.howYouKnow) out(`        How we know: ${r.howYouKnow}\n`);
     if (r.fix) out(`        → ${r.fix}\n`);
   };
