@@ -482,6 +482,9 @@ describe("resultIssues", () => {
       "the evidence that proves invariant:fast did not pass: mark it ✗",
       "coverage:intent is ✓ while the evidence that proves invariant:fast did not pass",
     ]);
+    // An evidence item is ✓ only when its own run passed, even where another run proves its criterion.
+    const unrun = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "not_run" as const }, { evidence: "x", result: "fail" as const }];
+    expect(resultIssues(result({ "invariant:fast": 0, "coverage:intent": 0 }, unrun), ["verify"], m)).toEqual(["the run of evidence:w, evidence:x did not pass: mark them ✗"]);
   });
 
   it("takes a human proof as shown only by a run that passed and saved something to see; missing, with what to make", () => {
@@ -618,6 +621,7 @@ describe("resultIssues", () => {
     expect(resultIssues({ ...r, runs: [] }, ["verify"], m)).toEqual([
       "no run for the evidence v",
       "the evidence that proves acceptance_criterion:sorted did not pass: mark it ✗",
+      "the run of evidence:v did not pass: mark it ✗",
       "coverage:intent is ✓ while the evidence that proves acceptance_criterion:sorted did not pass",
     ]);
   });

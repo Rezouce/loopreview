@@ -823,6 +823,9 @@ export function resultIssues(
       const oks = new Set(verifyChecks.filter((x) => isCheckOk(x.score)).map((x) => x.item));
       const unearned = unproven.filter(({ item }) => oks.has(item)).map(({ item }) => item);
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: mark ${unearned.length === 1 ? "it" : "them"} ✗`);
+      // An evidence item holds only when its run passed: a failed run, or none, is ✗.
+      const failed = manifest.evidence.map((x) => `evidence:${x.id}`).filter((item) => oks.has(item) && results.get(item.slice("evidence:".length))?.result !== "pass");
+      if (failed.length) out.push(`the run of ${list(failed)} did not pass: mark ${failed.length === 1 ? "it" : "them"} ✗`);
       if (unproven.length && oks.has("coverage:intent"))
         out.push(`coverage:intent is ✓ while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
       const proofs = verifyChecks.filter((x) => isProofItem(x.item));
