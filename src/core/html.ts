@@ -1,7 +1,7 @@
 // The HTML helpers the evaluation page and the remarks' pages share: escaping, the owner's and
 // reviewers' text, and a score in its colour.
 
-import { STATE_LABEL, isClosed, isProofItem, type Remark } from "./model.ts";
+import { STATE_LABEL, checkScore, isCheck, isCheckOk, isClosed, type Remark } from "./model.ts";
 import { remarkGood, scoreHue } from "./scores.ts";
 
 export const esc = (s: unknown) =>
@@ -19,13 +19,20 @@ export const scoreVar = (score: number | null, good?: number) => (score === null
 export const checkTag = (shown: boolean, tip?: string) =>
   `<span class="tag ${shown ? "good" : "bad"}${tip ? " tip" : ""}"${tip ? ` title="${esc(tip)}"` : ""}>${shown ? "✓ shown" : "✗ missing"}</span>`;
 
-/** A remark's score in its colour, or ✗ for a missing human proof: a check has no score. */
-export const remarkBadge = (r: Pick<Remark, "score" | "blocking" | "item">, extra = "") =>
-  isProofItem(r.item) ? `<span class="sc ${extra}" style="${scoreVar(0)}" title="A human proof is missing">✗</span>` : badge(r.score, extra, undefined, remarkGood(r));
+/** A mark in a score's colour; `tip`, shown on hover, says why. */
+const mark = (text: string | number, style: string, extra: string, tip: string | undefined) =>
+  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${style}"${tip === undefined ? "" : ` title="${esc(tip)}"`}>${text}</span>`;
+
+/** Verify's check in the place of a score: ✓ or ✗ in its colour; `tip`, shown on hover, says why. */
+export const checkBadge = (ok: boolean, extra = "", tip?: string) => mark(ok ? "✓" : "✗", scoreVar(checkScore(ok)), extra, tip || (ok ? "Holds" : "Does not hold"));
+
+/** A remark's score in its colour, or ✗ for verify's: a check has no score. */
+export const remarkBadge = (r: Pick<Remark, "score" | "blocking" | "criterion">, extra = "") =>
+  isCheck(r) ? checkBadge(isCheckOk(r.score), extra) : badge(r.score, extra, undefined, remarkGood(r));
 
 /** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
 export const badge = (score: number | null, extra = "", tip?: string, good?: number) =>
-  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score, good)}"${tip || score === null ? ` title="${esc(tip ?? "Not scored yet")}"` : ""}>${score === null ? "–" : score}</span>`;
+  mark(score === null ? "–" : score, scoreVar(score, good), extra, tip || (score === null ? "Not scored yet" : undefined));
 
 /** The bar at the top of a page: the brand, linking to `home`, then the crumbs, which share one ellipsis on a narrow screen. */
 export const topbar = (crumbs: string[], home: string) =>

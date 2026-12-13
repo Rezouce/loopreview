@@ -56,7 +56,7 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
   const cards: Record<RemarkGroup, [string, string, string?]> = {
     toSettle: ["To settle", "the reviewer refused the owner's dispute: accept it (closed) or refuse it (the owner fixes it), by its number"],
     toFix: ["To fix", `blocking by their criterion's rule${rules ? `: ${rules}` : ""}`, empty],
-    verify: ["Verify", "below 10: the Analysis tab shows what verify saw"],
+    verify: ["Verify", "its open remarks, each an item it marked ✗: the Analysis tab shows what verify saw"],
     minor: ["Minor", "not blocking by their criterion's rule: fix now or keep the code as is"],
     toVerify: ["To verify", "the owner answered: its reviewer judges the answer in its next pass"],
     closed: ["Closed", "fixed and verified, or a dispute accepted"],

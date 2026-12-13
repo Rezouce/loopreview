@@ -4,6 +4,8 @@
 
 import {
   VERIFY,
+  isCheckOk,
+  markText,
   isClosed,
   isOpen,
   STATE_LABEL,
@@ -19,12 +21,13 @@ import {
   type Verdict,
 } from "./model.ts";
 import { whereText } from "./extracts.ts";
-import { blocksBy, MAX_SCORE, ruleOf } from "./scores.ts";
+import { blocksBy, ruleOf } from "./scores.ts";
 
 /** Where a remark is, as lr show and the prompts write it: a verify remark is on the request. */
 export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === VERIFY);
 
-export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) => `${r.number} [${r.criterion} ${r.score}/10] ${r.title} (${remarkWhere(r)})`;
+export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) =>
+  `${r.number} [${r.criterion} ${markText(r.criterion, r.score, (n) => `${n}/10`)}] ${r.title} (${remarkWhere(r)})`;
 
 
 /**
@@ -98,9 +101,11 @@ export function askedRemarks(remarks: Remark[], a: Pick<AgentSpec, "asked" | "cr
  * rules the commands check, so one stored after another changed the remark (a fix recorded as the
  * user accepted its dispute) changes nothing. A pass first judges the remarks it was asked about:
  * a verdict on another remark, one its state does not allow, or one the owner answered again after
- * the pass was briefed, changes nothing. Then it raises its findings, and for verify its items
- * below 10 that no open remark is about, but those whose dispute was accepted while the item says
- * the same and scores no lower.
+ * the pass was briefed, changes nothing. Then it raises its findings, and for verify each item
+ * it marks ✗ that no open remark is about: verify agrees with a dispute only when the item
+ * holds, so a ✗ there again is a new failure. But an item the user accepted as it is (a dispute
+ * verify refused, the user then accepted) opens no remark while it says the same: only the user
+ * decides to take a request left unproved.
  */
 export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinity): Remark[] {
   const remarks: Remark[] = [];
@@ -108,40 +113,32 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const answeredAt = new Map<number, number>();
   /** Verify's items an open remark is about. */
   const openItems = new Set<string>();
-  /** Verify's items whose dispute was accepted: what the item said then, and the score the dispute covered. */
-  const acceptedItems = new Map<string, { definition: string | undefined; score: number }>();
-  /** What each verify remark's item said when it was raised. */
-  const definitions = new Map<number, string | undefined>();
-  /** What each verify item said in the analysis of the latest pass that scored it: a dispute accepted then is accepted on those words. */
+  /** What each verify item said in the analysis of the latest pass that checked it. */
   const lastDefinition = new Map<string, string | undefined>();
+  /** What each verify item said when the user last accepted it as it is: userAcceptedItems says whether that still holds. */
+  const acceptedAs = new Map<string, string | undefined>();
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
     r.history.push({ ...ev, state });
   };
   const trackVerifyItem = (r: Remark) => {
     if (!r.item) return;
-    if (r.state === "dispute_accepted") acceptedItems.set(r.item, { definition: lastDefinition.has(r.item) ? lastDefinition.get(r.item) : definitions.get(r.number), score: r.score });
+    if (isUserAccepted(r)) acceptedAs.set(r.item, lastDefinition.get(r.item));
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
-  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "title" | "detail" | "howYouKnow" | "fix" | "locations">, definition?: string) => {
-    // Verify's remarks are items below 10: they always block. A reviewer's blocks by its criterion's rule.
+  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "title" | "detail" | "howYouKnow" | "fix" | "locations">) => {
+    // Verify's remarks are its items marked ✗: they always block. A reviewer's blocks by its criterion's rule.
     const blocking = !x.harm || !x.reach || blocksBy(ruleOf(e, x.criterion), { harm: x.harm, reach: x.reach });
     const r: Remark = { number: remarks.length + 1, ...x, blocking, agent: a.id, state: "new", ruling: null, history: [] };
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
-    if (x.item) definitions.set(r.number, definition);
     trackVerifyItem(r);
-  };
-  /** Whether an accepted dispute still covers what a pass says of its item: the item says the same, and scores no lower. */
-  const covered = (c: { item: string; score: number; definition?: string }) => {
-    const accepted = acceptedItems.get(c.item);
-    return !!accepted && accepted.definition === c.definition && c.score >= accepted.score;
   };
   const applyPass = (a: Agent, at: string) => {
     const result = a.result!;
     const asked = new Set(a.asked);
-    if (a.criteria.includes(VERIFY)) for (const c of result.context ?? []) if (c.criterion === VERIFY) lastDefinition.set(c.item, c.definition);
+    if (a.criteria.includes(VERIFY)) for (const c of result.context ?? []) lastDefinition.set(c.item, c.definition);
     for (const v of result.verdicts ?? []) {
       const r = remarks[v.remark - 1];
       if (!r || !a.criteria.includes(r.criterion) || !asked.has(r.number) || !verdictsFor(r).includes(v.verdict)) continue;
@@ -151,10 +148,12 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
       trackVerifyItem(r);
     }
     for (const f of result.findings) if (a.criteria.includes(f.criterion)) raise(a, at, { ...f, item: null });
+    const accepted = userAcceptedItems(remarks);
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
-        if (c.criterion !== VERIFY || c.score >= MAX_SCORE || openItems.has(c.item) || covered(c)) continue;
-        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, howYouKnow: "", fix: "", locations: [] }, c.definition);
+        if (isCheckOk(c.score) || openItems.has(c.item)) continue;
+        if (accepted.has(c.item) && acceptedAs.get(c.item) === c.definition) continue;
+        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, howYouKnow: "", fix: "", locations: [] });
       }
   };
   const applyResponseOrRuling = (ev: Exclude<EvalEvent, { type: "pass" }>) => {
@@ -191,6 +190,23 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   return remarks;
 }
 
+
+/** A dispute the reviewer refused, that the user then accepted. */
+export const isUserAccepted = (r: Pick<Remark, "state" | "ruling">) => r.state === "dispute_accepted" && r.ruling === "accepted";
+
+/**
+ * Verify's items the user accepted as they are: a dispute verify refused, that the user settled in
+ * the owner's favour, and still in force: the latest remark on the item. Once the item changes and
+ * fails again, its new remark ends the acceptance.
+ */
+export const userAcceptedItems = (remarks: Remark[]): Set<string> => new Set([...latestOnItems(remarks)].filter(([, r]) => isUserAccepted(r)).map(([item]) => item));
+
+/** The latest verify remark on each item: the one that says where the item stands. */
+export function latestOnItems(remarks: Remark[]): Map<string, Remark> {
+  const latest = new Map<string, Remark>();
+  for (const r of remarks) if (r.criterion === VERIFY && r.item) latest.set(r.item, r);
+  return latest;
+}
 
 /** The owner's latest answer to a remark, when it has one. */
 export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "answered_fixed" || h.action === "answered_disputed");

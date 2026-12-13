@@ -1,48 +1,42 @@
-// The manifest on the Analysis tab: what the owner provided besides the code, each item with the
-// scores the agents gave it.
+// The manifest on the Analysis tab: what the owner provided besides the code, each item with
+// verify's check of it.
 
-import type { Manifest } from "../src/core/model.ts";
+import { ACCEPTED_UNPROVED, type Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
-import { GOOD_SCORE, lowestScore, type Note } from "../src/core/scores.ts";
+import { itemOk, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
-import { badge, esc, lines, rich } from "../src/core/html.ts";
-import { critName } from "./util.ts";
+import { checkBadge, esc, lines, rich } from "../src/core/html.ts";
 
 export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
+  /** Verify's items the user accepted as they are, unproved. */
+  accepted: ReadonlySet<string>;
   fileUrl: (name: string) => string;
   /** Items the reader opened or closed by hand, kept across redraws. */
   open: Map<string, boolean>;
 }
 
-/** What the agents said of an item, for the hover of its score: each criterion's score and why it is not 10. */
-export function notesTip(list: Note[]): string {
-  // The badge already shows the score: one reason needs nothing more.
-  if (list.length === 1) return list[0]!.note;
-  return [...list]
-    .filter((n) => n.note)
-    .sort((a, b) => a.score - b.score)
-    .map((n) => `${critName(n.criterion)}: ${n.note}`)
-    .join("\n");
+/** Verify's check of an item, ✓ or ✗, its reasons on hover; nothing before verify checked it. */
+export function itemCheck(list: Note[]): string {
+  const ok = itemOk(list);
+  return ok === null ? "" : checkBadge(ok, "s", list.map((n) => n.note).filter(Boolean).join("\n"));
 }
 
-/** An item's score, the lowest its agents gave, with their reasons on hover; nothing before an agent scored it. */
-export function scoreBadge(list: Note[]): string {
-  const score = lowestScore(list);
-  return score === null ? "" : badge(score, "s", notesTip(list));
-}
-
-/** One item: its score (none before an agent scored it, the reasons on hover), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
+/** One item: verify's check (none before verify checked it, the reasons on hover), its title, and its body, folded unless it is ✗. `lead` goes before the check (a change's kind). */
 export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
   const list = v.notes.get(key) ?? [];
-  const score = lowestScore(list);
-  const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
+  const failing = itemOk(list) === false;
+  const open = v.open.get(key) ?? failing;
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${scoreBadge(list)}<b>${rich(title)}</b>${tags}</summary>
+    <summary>${lead}${itemCheck(list)}<b>${rich(title)}</b>${tags}${acceptedTag(v, key)}</summary>
     <div class="mbody">${body}</div></details>`;
 }
+
+/** On an item verify marks ✗ that the user accepted as it is, unproved, says so; nothing on the others. */
+export const acceptedTag = (v: ManifestView, key: string) =>
+  itemOk(v.notes.get(key) ?? []) === false && v.accepted.has(key) ? tag(ACCEPTED_UNPROVED, "warn") : "";
 
 export const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
 

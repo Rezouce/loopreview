@@ -5,8 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main, USAGE } from "../src/cli/main.ts";
 import { MANIFEST_HELP } from "../src/cli/manifest-help.ts";
 
-let home: string;
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+let home = "";
+afterEach(() => {
+  // A test that makes no home of its own, run alone, leaves none to remove.
+  if (home) rmSync(home, { recursive: true, force: true });
+  home = "";
+});
 
 describe("lr install-skills", () => {
   it("installs the loopreview skill for every harness, removes the retired skills", async () => {
@@ -73,5 +77,14 @@ describe("lr install-skills", () => {
     expect(description).not.toBe("");
     // Codex cuts a skill's description after 1024 characters.
     expect(description.length).toBeLessThanOrEqual(1024);
+  });
+
+  it("ships a skill that turns align into analyze, impact, then verify until no verify remark is open, whatever its verdict", () => {
+    const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
+    const row = skill.split("\n").find((l) => l.startsWith('| "aligne ma branche"')) ?? "";
+    expect(row).toContain("| analyze, impact, then verify in a loop until a pass leaves no verify remark open, answering verify's remarks between passes |");
+    // The loop stops on the remarks, not on verify's verdict: a dispute accepted closes a remark.
+    expect(skill).toMatch(/"Align" carries its own condition: verify loops until a pass leaves none of its remarks\s+open/);
+    expect(skill).toMatch(/1\. \*\*Check its condition\*\* with `lr show`: verify's open remarks/);
   });
 });
