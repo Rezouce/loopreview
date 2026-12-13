@@ -15,13 +15,13 @@ and stops: how many passes run, and when to stop, is the request's call, not lr'
 | Tool         | What one call does                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
 | `lr analyze` | Records what was asked and how to see it is done: the owner's manifest. Runs no agent.                      |
-| `lr verify`  | One agent checks the change does what was asked: it runs the evidence, makes and checks each criterion's human proof (✓/✗), and judges the decisions, not the code. |
+| `lr verify`  | One agent checks the change does what was asked: it runs the evidence, makes each criterion's human proof, and judges the decisions, not the code. Each item is ✓ or ✗, with no score. |
 | `lr review`  | One reviewer judges the code on the criteria the user picks, with the analysis or the diff alone.           |
 | `lr impact`  | One agent rates how much care the change needs: blast radius, behavioral complexity, potential damage.      |
 | `lr split`   | Groups the branch's changes into pull requests, each reviewable and mergeable on its own.                   |
 
 None of them needs another first, except verify, which judges an analysis. A reviewer hands in its
-result with `lr submit`, which checks it: a score below 10 says what keeps it from 10, a sentence
+result with `lr submit`, which checks it: a summary below 10 or a ✗ says what is wrong, a sentence
 has at most 25 words, and no file name, id or number.
 
 ## Impact
@@ -67,7 +67,7 @@ many passes and when to stop:
 | "review my branch"                               | `lr analyze`, then one pass of `lr verify` and of the reviewers the user picks.                        |
 | "analyse PR 12"                                  | `lr analyze --pr 12`, once.                                                                           |
 | "analyse then verify PR 12"                      | `lr analyze --pr 12`, then `lr verify --pr 12` once. It fixes nothing on a pull request it does not own. |
-| "loop verify until 10"                           | `lr verify`, answers its remarks (`lr respond`), `lr verify` again, until it scores 10.                |
+| "align my branch"                                | `lr analyze` and `lr impact`, then `lr verify`, answers its remarks (`lr respond`), `lr verify` again, until a pass leaves no verify remark open. |
 | "review the tests until no fix is left"          | `lr review --criterion tests`, fixes and answers, again, until no remark of tests is open.             |
 | "review the performance of PR 12"                | `lr review --criterion performance --pr 12`, once, with no analysis.                                   |
 | "rate the impact of my branch"                   | `lr impact`, once. The agent runs it after each `lr analyze` too.                                      |
@@ -76,7 +76,7 @@ many passes and when to stop:
 A tool loops only when the request gives a condition, and each reviewer of a request loops on its
 own. On a pull request the user does not own, each tool runs once and the agent changes no code. A
 remark the owner disputes goes back to its reviewer; a refused dispute stops the loop until the
-user settles it (`lr settle`), so a wrong remark cannot make "until 10" endless.
+user settles it (`lr settle`), so a wrong remark cannot make a loop endless.
 
 ## Criteria
 
@@ -118,8 +118,6 @@ The file's name is the criterion's id (`docs.md` is `docs`):
 ---
 name: Documented
 question: Is the change documented where users look?
-# The manifest items it scores: decision, coverage, acceptance_criterion, invariant, evidence, diagram, file.
-judges: decision, file
 blocks: breaks, misleads
 reach: normal, maintainer
 order: 8
@@ -129,8 +127,9 @@ Read the README and the help of every command the change touches…
 ```
 
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
-look at and how to score; `judges` says which items of the owner's manifest an agent on it
-scores; `blocks` and `reach` say which findings on it block the change. A reviewer gives no
+look at; `blocks` and `reach` say which findings on it block the change. A criterion names no
+manifest items any more: lr refuses a file that still has a `judges:` line, which an older
+`lr criteria init` wrote; delete that line. A reviewer gives no
 score to a finding: it says what the problem does to who meets it (its harm: `breaks`,
 `misleads`, `slows` or `polish`) and who meets it (its reach: `normal` users, the
 `maintainer` only, or a `rare` case). A finding blocks when its harm is in `blocks` and its reach
@@ -144,10 +143,11 @@ performance, what breaks or slows users; on UX, what breaks or misleads users. E
 (by name otherwise). Each evaluation keeps the criteria it
 was analysed or reviewed with. Verify is not one of them: `verify.md` is refused.
 
-Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
-`lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
-name, id or evaluation number, and a note below 10 that says only what keeps it from 10 and what
-to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id or a number.
+Every criterion's summary below 10 says what keeps it from 10, and every ✗ of verify what fails,
+precisely enough for the owner to fix it: `lr submit` refuses a result that does not. On the
+page, a ✗ shows the reason on hover. What a reviewer writes is read at first reading: short
+sentences in plain words, no file name, id or evaluation number, and a note on a ✗ that says
+only what fails and what to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id or a number.
 
 ## Answering remarks
 
@@ -266,10 +266,9 @@ lr help manifest                             # the format, with an example
 ```
 
 The files it points at must be in the repository or in the manifest's folder; they are copied
-next to the page. The agents read the manifest as a claim to check against the code. Each agent
-scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
-evidence go to "Verify"; the decisions also to "Design", and the diagrams to it
-alone; the documents to all.
+next to the page. The agents read the manifest as a claim to check against the code. Verify checks
+the acceptance criteria, the invariants, the decisions and the evidence, each ✓ or ✗; the
+reviewers read it all, diagrams and documents included, to judge the code, and check none of it.
 
 Without a manifest, `lr review` still runs a reviewer, which judges the changes against the base
 alone.
@@ -391,7 +390,7 @@ analysed from this checkout with `lr analyze --head`, or a pull request fetched 
 `lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints the branch's impact, verify's verdict on each decision, the coverage, each acceptance criterion, its human proof (✓ or ✗), each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their problem, how their reviewer knows and their fix (or the reviewer's last objection), verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
+`lr show` prints the branch's impact, then verify's check (✓ or ✗) of each decision, the coverage, each acceptance criterion and its human proof, each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their problem, how their reviewer knows and their fix (or the reviewer's last objection), verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), mark (its score, or ✗ for a verify remark), criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 
@@ -422,7 +421,7 @@ takes any id.
   again. It gets no remark of another criterion and no closed remark. It has two tasks, in order:
   a verdict on each of these remarks, then a fresh hunt over the whole change.
 - It writes its result as JSON, following the schema in its prompt: a summary per criterion, the
-  problems it found, and a score per manifest item. A problem gives its locations, its harm and its
+  problems it found, and its verdicts on its open remarks. A problem gives its locations, its harm and its
   reach; lr derives its score, and the criterion's from the worst one. A fix it does not accept gives where the problem still is.
   `lr submit` refuses a result that misses a criterion, an item or a verdict, has a location it
   cannot read (a line number that is no whole number from 1, no side or role, a path the commit of
@@ -432,9 +431,13 @@ takes any id.
   criterion it proves shows only whether it passed, with a link to it. The next verify pass gets
   the scripts and runs them again, rather than finding its way in the app anew, while the
   evidence's steps and what it shows stay the same.
-- A human proof is a check, not a score: verify gives it 10 (✓ shown) or 0 (✗ missing), and only
-  10 when a run that passed saved something to see. A missing one is a remark that blocks, shown
-  with a ✗ instead of a score.
+- Verify checks, it does not score: each item is ✓ (it holds) or ✗ (it does not), and verify's
+  verdict is ✓ only when every item is. A human proof is ✓ only when a run that passed saved
+  something to see. Each ✗ is a remark that blocks, shown with a ✗ instead of a score; lr keeps
+  a check as 10 or 0 to sort it with the reviewers' scores.
+- An item that cannot be checked is ✗: verify agrees with a dispute only when the item holds.
+  Only the user takes an item unproved, by accepting a dispute verify refused: its remark is
+  closed, the item stays ✗ with "accepted by the user, unproved", and verify's verdict stays ✗.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the branch and target (`spec.json`), the commits it is at, each analysis with the

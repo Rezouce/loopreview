@@ -17,10 +17,8 @@ export interface Criterion {
   name: string;
   /** The question the agent answers, shown in the UI too. */
   question: string;
-  /** What the agent looks at and how it scores. */
+  /** What the agent looks at and how it rates what it finds. */
   guide: string;
-  /** The kinds of manifest items an agent on this criterion scores (the evidence, the decisions…). */
-  judges: ContextKind[];
   /** Which findings block the change, from the facts the reviewer gives; the others are nitpicks the owner may leave. */
   blocks: BlockRule;
 }
@@ -47,11 +45,27 @@ const AT_ANY_REACH: BlockRule = { harms: ["breaks", "misleads"], reaches: [...RE
 /** Verify: LoopReview's own check, apart from the criteria, and run before them. */
 export const VERIFY = "verify";
 
-/** The kinds of manifest item verify scores. */
+/** The kinds of manifest item verify checks. */
 export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence", "proof"] as const;
 
-/** Whether a verify item is a criterion's human proof: a check, shown or missing, not a score. */
+/** Whether a verify item is a criterion's human proof: what a reader sees on the page, shown or missing. */
 export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
+
+export const MAX_SCORE = 10;
+
+/**
+ * Verify checks, it does not score: each of its items holds (✓) or not (✗), and so does its
+ * verdict. lr keeps a check as the score at either end, so that verify sorts and colours with the reviewers.
+ */
+export const checkScore = (ok: boolean) => (ok ? MAX_SCORE : 0);
+export const isCheckOk = (score: number) => score >= MAX_SCORE;
+export const checkMark = (score: number) => (isCheckOk(score) ? "✓" : "✗");
+
+/** Whether a score is verify's: a check (✓ or ✗), never a number to show. */
+export const isCheck = (x: { criterion: CriterionId }) => x.criterion === VERIFY;
+
+/** A criterion's mark as text: verify's ✓ or ✗, a reviewer's score as `score` writes it (the number, by default). */
+export const markText = (criterion: CriterionId, value: number, score: (n: number) => string = String) => (isCheck({ criterion }) ? checkMark(value) : score(value));
 
 /** Where verify saves what it makes in its checkout: screenshots, and the scripts the next pass runs again. */
 export const RUNS_DIR = ".lr-runs";
@@ -75,25 +89,24 @@ export const scriptShownName = (stored: string) => {
  * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
  * whether the owner's decisions hold for the user, and whether each criterion has a human proof:
- * what a reader sees on the page, without running anything, showing it working. It scores no part of the code and reports no
+ * what a reader sees on the page, without running anything, showing it working. Each is a check (✓ or ✗), not a score. It judges no part of the code and reports no
  * finding: its verdict is on the Analysis tab, and the other criteria wait for it.
  */
 export const VERIFY_CRITERION: Criterion = {
   id: VERIFY,
   name: "Verify",
-  judges: [...VERIFY_KINDS],
   blocks: EVERY_FINDING,
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
-Check only what the branch can show in your checkout: what it does when run. The intent's context helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not score it or ask for proof of it.
-- Each decision that departs from the intent (decision:<id>, marked as departing): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the decision in \`unconfirmed\` and do not score it: the user confirms it. When the evidence does not say so, score it low and say what is missing. A departure that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a departure too: it lowers the coverage score and the summary.
-- Each other decision (decision:<id>): a choice made inside the intent (a gap the request left, a technical choice, a trade-off, something kept as is). A good reason is enough, no agreement. Does it hold for the user? Score it low when the user loses something the request asks for, or when the reason does not hold.
-- The acceptance criteria as a whole (coverage:intent): together, do they cover the intent? 10 only when every thing the request asks is one of them, and every criterion and invariant has evidence that passed. A thing the request asks that no criterion states scores low: name the criterion to add.
-- Each acceptance criterion (acceptance_criterion:<id>): one thing the user sees or can do. Score it from the runs of the evidence that proves it: 10 only when one of them passed and you saw it show this criterion working. Low when that evidence fails, or shows less than the criterion says.
-- Each invariant (invariant:<id>): behaviour that must still hold after the change. Do not check it by reading the code: score it from the runs of the evidence that proves it, as for a criterion. Evidence that does not exercise the invariant proves nothing: score it low and say what to run.
-- Each acceptance criterion's human proof (proof:<id>): what a reader sees on the page, without running anything, that shows the criterion working. You make it while you run the evidence that proves the criterion, as its \`shows\` says, in the form that makes it plain: screenshots for how a screen looks, a video for an interaction or a sequence of steps, the command's output for a command, a measure for a speed or a size, the file itself for a generated document. A passing test is no human proof: it tells that a machine checked, not what one would see. Not a score but a check: 10 when what you saved shows the criterion working to a reader who never ran it, 0 when it does not. At 0, say what proof to make, and in what form, even one \`shows\` did not plan.
-- Each evidence item (evidence:<id>): run it as written, in your checkout, and record the run in \`runs\`, unless your brief lists it among the evidence that already passed. It scores 10 when it passes and shows what it proves. It scores low when it fails, when it shows less than it proves, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows only what other evidence already shows: say to remove it.
-- The summary says whether the request is met: 9 or 10 when the decisions hold, the criteria cover the intent, the evidence of every criterion and invariant passes, and every criterion's human proof is shown; lower as soon as one does not.`,
+Check only what the branch can show in your checkout: what it does when run. The intent's context helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not check it or ask for proof of it.
+- Each decision that departs from the intent (decision:<id>, marked as departing): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the decision in \`unconfirmed\` and do not check it: the user confirms it. When the evidence does not say so, it is ✗: say what is missing. A departure that drops what the request asks for without such a reason is ✗. A gap between the request and the change that the owner did not declare is a departure too: the coverage is ✗.
+- Each other decision (decision:<id>): a choice made inside the intent (a gap the request left, a technical choice, a trade-off, something kept as is). A good reason is enough, no agreement. Does it hold for the user? ✗ when the user loses something the request asks for, or when the reason does not hold.
+- The acceptance criteria as a whole (coverage:intent): together, do they cover the intent? ✓ only when every thing the request asks is one of them, and every criterion and invariant has evidence that passed. A thing the request asks that no criterion states is ✗: name the criterion to add.
+- Each acceptance criterion (acceptance_criterion:<id>): one thing the user sees or can do. Check it from the runs of the evidence that proves it: ✓ only when one of them passed and you saw it show this criterion working. ✗ when that evidence fails, or shows less than the criterion says.
+- Each invariant (invariant:<id>): behaviour that must still hold after the change. Do not check it by reading the code: check it from the runs of the evidence that proves it, as for a criterion. Evidence that does not exercise the invariant proves nothing: ✗, and say what to run.
+- Each acceptance criterion's human proof (proof:<id>): what a reader sees on the page, without running anything, that shows the criterion working. You make it while you run the evidence that proves the criterion, as its \`shows\` says, in the form that makes it plain: screenshots for how a screen looks, a video for an interaction or a sequence of steps, the command's output for a command, a measure for a speed or a size, the file itself for a generated document. A passing test is no human proof: it tells that a machine checked, not what one would see. ✓ when what you saved shows the criterion working to a reader who never ran it, ✗ when it does not: say what proof to make, and in what form, even one \`shows\` did not plan.
+- Each evidence item (evidence:<id>): run it as written, in your checkout, and record the run in \`runs\`, unless your brief lists it among the evidence that already passed. ✓ when it passes and shows what it proves. ✗ when it fails, when it shows less than it proves, or when it cannot be run as written (steps missing, a tool it does not name). ✗ too when it shows only what other evidence already shows: say to remove it.
+- The summary says whether the request is met, and on a ✗ what keeps it from being met.`,
 };
 
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
@@ -101,7 +114,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "quality",
     name: "Code quality",
-    judges: ["file"],
     blocks: FOR_MAINTAINERS,
     question: "Is the changed code easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, file by file.
@@ -118,7 +130,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "design",
     name: "Design",
-    judges: ["decision", "diagram", "file"],
     blocks: FOR_MAINTAINERS,
     question: "Is this the simplest design that fits how the project is built?",
     guide: `Judge how the change is built: where it puts things, what depends on what, and whether less would do.
@@ -132,7 +143,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "bugs",
     name: "No new bugs",
-    judges: ["file"],
     blocks: AT_ANY_REACH,
     question: "Does the new code misbehave for some input or failure?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
@@ -147,7 +157,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "regressions",
     name: "No regressions",
-    judges: ["file"],
     blocks: AT_ANY_REACH,
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
@@ -162,7 +171,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
-    judges: ["file"],
     blocks: AT_ANY_REACH,
     question: "Would a test fail if someone broke this change, with no test it does not need?",
     guide: `Judge the tests, not the code: would they catch this change breaking, and does each one earn its place? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
@@ -178,7 +186,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "security",
     name: "Security",
-    judges: ["file"],
     blocks: EVERY_FINDING,
     question: "Does the change open a security, privacy or supply-chain risk?",
     guide: `Look at every place where data the code does not control comes in or goes out.
@@ -191,7 +198,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "performance",
     name: "Performance",
-    judges: ["file"],
     blocks: { harms: ["breaks", "slows"], reaches: ["normal"] },
     question: "Does the change stay fast and light at realistic sizes?",
     guide: `Find what the change puts on a path that runs often or on large data, and measure it.
@@ -204,7 +210,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "ux",
     name: "UX and accessibility",
-    judges: ["file"],
     blocks: DEFAULT_BLOCKS,
     question: "Can every user understand and use what the change shows them, errors included?",
     guide: `Use what the change shows to people: a screen, a command's output, a message.
@@ -217,7 +222,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "docs",
     name: "Docs in sync",
-    judges: ["file"],
     blocks: FOR_MAINTAINERS,
     question: "Do the docs still describe what the code does?",
     guide: `Compare what the docs say with what the code now does.
@@ -362,7 +366,7 @@ export interface ResponseVerdict {
 export interface AgentResult {
   summary: CriterionSummary[];
   findings: Finding[];
-  /** Scores of the manifest's items (absent from results of before the manifest). */
+  /** Verify: its check of each manifest item, ✓ or ✗ (kept as 10 or 0); a reviewer's result has none. */
   context?: ContextScore[];
   /** Its verdicts on the remarks of its criteria still open when it was briefed. */
   verdicts?: ResponseVerdict[];
@@ -615,19 +619,18 @@ export interface Manifest {
   language: string;
 }
 
-/** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
+/** The kinds of manifest items, as `<kind>:<id>`: verify checks all but the diagrams and the files. */
 export const CONTEXT_KINDS = [...VERIFY_KINDS, "diagram", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
-/** An agent's score of a manifest item: a decision that holds, evidence that passes… */
+/** Verify's check of a manifest item (a decision that holds, evidence that passes…), kept as a score at either end. */
 export interface ContextScore {
   item: string;
-  criterion: CriterionId;
   score: number;
   note: string;
   /** The item's title in the analysis the pass judged, kept for verify's remarks. */
   title?: string;
-  /** What the item said in that analysis, as lr keeps it: a dispute accepted on it holds while it says the same. */
+  /** What the item said in that analysis, as lr keeps it: an item the user accepted unproved stays accepted while it says the same. */
   definition?: string;
 }
 
@@ -639,6 +642,9 @@ export interface ContextScore {
  */
 export const REMARK_STATES = ["new", "fixed", "verified", "fix_refused", "disputed", "dispute_accepted", "dispute_refused"] as const;
 export type RemarkState = (typeof REMARK_STATES)[number];
+
+/** How the page and lr show mark a verify item the user accepted as it is, though it fails. */
+export const ACCEPTED_UNPROVED = "accepted by the user, unproved";
 
 export const STATE_LABEL: Record<RemarkState, string> = {
   new: "new",
@@ -712,7 +718,7 @@ export interface Remark {
   criterion: CriterionId;
   /** For a verify remark, the manifest item it is about (coverage:intent). */
   item: string | null;
-  /** Derived from its harm and reach; verify's, from the score of its item. */
+  /** Derived from its harm and reach; verify's is its item's check (0 for ✗). */
   score: number;
   /** What it does and who meets it, as its reviewer said: null on verify's remarks. */
   harm: Harm | null;

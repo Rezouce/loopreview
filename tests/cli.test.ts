@@ -35,7 +35,7 @@ describe("lr", () => {
     expect(job.out).not.toContain("Warning");
     const jobPrompt = readFileSync(/Read (.+?) and do what it says\./.exec(job.out)![1]!, "utf8");
     expect(jobPrompt).toContain("## Your check: Verify");
-    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - verify → ${item}\n`);
+    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - ${item}\n`);
     expect(jobPrompt).toContain("- `runs`: one entry per evidence item (doubles):");
     expect(jobPrompt).not.toContain("`parts`: one entry");
     expect(jobPrompt).not.toContain("`requirements`");
@@ -45,10 +45,10 @@ describe("lr", () => {
     writeFileSync(jobFile, JSON.stringify(fakeResult(jobPrompt, ["verify"])));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
-    expect(judged).toContain("Verify: 10/10 (pass a1 at ");
-    expect(judged).toContain("  6/10  The acceptance criteria cover the intent [remark 1, new]\n        Checked coverage intent.\n");
-    expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [remark 2, new]\n        Checked acceptance_criterion doubles.\n");
-    expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [remark 3, new]\n        Checked evidence doubles.\n");
+    expect(judged).toMatch(/Verify: ✗ \(pass a1 at [0-9a-f]{10}\)\. Summary of verify\.\n/);
+    expect(judged).toContain("     ✗  The acceptance criteria cover the intent [remark 1, new]\n        Checked coverage intent.\n");
+    expect(judged).toContain("     ✗  Criterion: f of 2 gives 4 [remark 2, new]\n        Checked acceptance_criterion doubles.\n");
+    expect(judged).toContain("     ✗  Evidence expects: It prints 4 (passed) [remark 3, new]\n        Checked evidence doubles.\n");
     // A verify remark's problem is its item's note: shown once, under its item.
     expect(judged.split("Checked coverage intent.")).toHaveLength(2);
     expect(judged).toContain("\n     ✓  Human proof: f of 2 gives 4\n");
@@ -120,13 +120,14 @@ describe("lr", () => {
     expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        Doubles.\n        How we know: The factor is 2.\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
-    expect(json.scores).toEqual({ verify: 10, bugs: 3, security: 6 });
+    // Verify's ✗ is kept as its score at 0: an item it checked does not hold.
+    expect(json.scores).toEqual({ verify: 0, bugs: 3, security: 6 });
     // Remarks keep the number they were raised with: verify's first, as it handed in first.
     expect(json.remarks[0]).toMatchObject({ number: 1, criterion: "verify", item: "coverage:intent", state: "new" });
     expect(json.remarks[3]).toMatchObject({ number: 4, agent: "a2", criterion: "bugs", title: "Wrong factor", state: "new" });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
-    expect(table.startsWith("| Id | Score | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);
+    expect(table.startsWith("| Id | Mark | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);
     expect(table).toMatch(/evals\/1\/findings\/4\.html\) \| 3 \| No new bugs \| Wrong factor \| new \|/);
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
@@ -156,15 +157,15 @@ describe("lr", () => {
     // The criterion's second evidence fails while its first passes; the invariant's is not run; the requester's agreement to "asked" cannot be checked.
     result.runs = result.runs.map((r) => (r.evidence === "cold" ? { ...r, result: "fail" } : r.evidence === "three" ? { ...r, result: "not_run" } : r));
     const low = (item: string) => !/^(decision:inside|decision:agreed)$/.test(item);
-    result.context = result.context.filter((c) => c.item !== "decision:asked").map((c) => (low(c.item) ? c : { ...c, score: 10, note: "" }));
-    writeFileSync(/JSON object to (.+?), following/.exec(prompt)![1]!, JSON.stringify({ ...result, unconfirmed: ["decision:asked"] }));
+    const context = result.context.filter((c) => c.item !== "decision:asked").map((c) => (low(c.item) ? c : { ...c, ok: true, note: "" }));
+    writeFileSync(/JSON object to (.+?), following/.exec(prompt)![1]!, JSON.stringify({ ...result, context, unconfirmed: ["decision:asked"] }));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const shown = (await lr("show", "1")).out;
     expect(shown).toContain("   ?    Departs: f rounds down (to confirm by the user: no evidence that they agreed)\n");
-    expect(shown).toContain(" 10/10  Departs: f takes no string\n");
-    expect(shown).toContain(" 10/10  Decision: f stays one line\n");
-    expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [remark 3, new]\n");
-    expect(shown).toContain("  6/10  Evidence expects: It prints 4 cold (failed) [remark 5, new]\n");
+    expect(shown).toContain("     ✓  Departs: f takes no string\n");
+    expect(shown).toContain("     ✓  Decision: f stays one line\n");
+    expect(shown).toContain("     ✗  Invariant: f of 3 still gives 6 [remark 3, new]\n");
+    expect(shown).toContain("     ✗  Evidence expects: It prints 4 cold (failed) [remark 5, new]\n");
     // One failed evidence item fails the criterion, whatever the others did.
     expect((await lr("show", "1", "--pr")).out).toBe(
       "> Double f.\n\nCallers need twice the value.\n\n### Where the change departs from the request\n\n" +
@@ -201,15 +202,11 @@ describe("lr", () => {
     await lr("brief", "1", "--agent", "claude=bugs");
     const [reviewer] = evals.brief(1, () => "");
     const prompt = readFileSync(reviewer!.prompt, "utf8");
-    const result = fakeResult(prompt, ["bugs"]);
-    writeFileSync(reviewer!.result, JSON.stringify({ ...result, context: result.context.filter((s) => s.criterion !== "bugs") }));
-    expect((await lr("submit", "1", "a2")).err).toContain("no bugs score for manifest items");
-    writeFileSync(reviewer!.result, JSON.stringify({ ...result, context: [...result.context, result.context[0]] }));
-    expect((await lr("submit", "1", "a2")).err).toContain("duplicate bugs scores for manifest items");
+    expect(prompt).not.toContain("- `context`:");
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [remark 3, new]");
+    expect(r.out).toContain("     ✗  Evidence expects: It prints 4 (passed) [remark 3, new]");
     expect((await lr("analyze", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 
@@ -219,6 +216,9 @@ describe("lr", () => {
     for (const cmd of ["analyze", "verify", "review", "split", "submit"]) expect(help).toMatch(new RegExp(`^ {2}lr ${cmd} `, "m"));
     expect(help).not.toMatch(/lr prepare|--acceptance-loop|round/i);
     expect(help).toContain("Each command runs one pass and stops");
+    const verifyHelp = (await lr("help", "verify")).out;
+    expect(verifyHelp).toMatch(/ {6}checks that the acceptance criteria cover the request and judges the decisions, each item\n {6}✓ or ✗, with no score;/);
+    expect(verifyHelp).toMatch(/To align a branch, ask your agent to "align" it/);
     const prepare = await lr("prepare", "--manifest", "manifest.json");
     expect(prepare.code).toBe(2);
     expect(prepare.err).toContain("lr prepare was removed: lr analyze --manifest FILE records the analysis.");

@@ -29,7 +29,6 @@ const storedCriteria = async () => (JSON.parse((await lr("show", "--json")).out)
 const DOCS = `---
 name: Documented
 question: Is the change documented where users look?
-judges: decision, file
 ---
 
 Read the README and the help of every command the change touches.
@@ -55,12 +54,30 @@ describe("the criteria", () => {
     for (const id of ["quality", "design", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "documented.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["documented", "bugs", "tests"]);
-    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges decision, file; blocks: breaks or misleads, normal reach)\n`);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (blocks: breaks or misleads, normal reach)\n`);
 
     // The repository's folder wins, whole.
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
     writeFileSync(join(repo.dir, ".loopreview", "criteria", "bugs.md"), renderCriterion(DEFAULT_CRITERIA[3]!));
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["bugs"]);
+
+    // Files an older lr criteria init wrote, with a judges line: one message names them all.
+    const folder = join(repo.dir, ".loopreview", "criteria");
+    for (const c of DEFAULT_CRITERIA.slice(0, 2)) writeFileSync(join(folder, `${c.id}.md`), renderCriterion(c).replace("name:", "judges: decision\nname:"));
+    const [a, b] = DEFAULT_CRITERIA.slice(0, 2).map((c) => `${folder.replace(/\\/g, "/")}/${c.id}.md`);
+    expect(() => loadCriteria(repo.dir, home)).toThrow(/Delete the judges line of .+, .+: an older lr criteria init wrote it/);
+    const msg = (() => {
+      try {
+        loadCriteria(repo.dir, home);
+      } catch (e) {
+        return (e as Error).message.replace(/\\/g, "/");
+      }
+    })();
+    expect(msg).toContain(a!);
+    expect(msg).toContain(b!);
+    // A line of a guide that starts with judges: is the guide's, not a field.
+    for (const c of DEFAULT_CRITERIA.slice(0, 2)) writeFileSync(join(folder, `${c.id}.md`), `${renderCriterion(c)}\njudges: who reads it.\n`);
+    expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id).sort()).toEqual(["bugs", ...DEFAULT_CRITERIA.slice(0, 2).map((c) => c.id)].sort());
   });
 
   it("are stored with the evaluation, which its reviewers and its page keep to", async () => {
@@ -131,19 +148,20 @@ describe("the criteria", () => {
     expect(bad("Bugs", DOCS)).toThrow(/file name is its id/);
     expect(bad("docs", "No front matter")).toThrow(/front matter/);
     expect(bad("docs", DOCS.replace("name: Documented\n", ""))).toThrow(/needs a name/);
-    expect(bad("docs", DOCS.replace("judges: decision, file", "judges: decision, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
-    expect(bad("docs", DOCS.replace("judges:", "weight: 2\njudges:"))).toThrow(/unknown field "weight"/);
-    expect(bad("docs", DOCS.replace(/---\n\n[\s\S]*$/, "---\n"))).toThrow(/what the agent does/);
+    // A reviewer reads the manifest and judges none of it: a criterion names no items to judge.
+    expect(bad("docs", DOCS.replace("name:", "judges: decision\nname:"))).toThrow(/unknown field "judges"/);
+    expect(bad("docs", DOCS.replace("name:", "weight: 2\nname:"))).toThrow(/unknown field "weight"/);
+    expect(bad("docs", DOCS.replace(/---\n\n[\s\S]*$/, "---\n"))).toThrow(/what the agent looks at/);
     // A rule lists harms and reaches, refused with the file it is in; without one, what breaks or misleads normal users blocks.
-    const rule = (front: string) => parseCriterion("docs", DOCS.replace("judges:", `${front}\njudges:`), "x/docs.md").criterion.blocks;
+    const rule = (front: string) => parseCriterion("docs", DOCS.replace("name:", `${front}\nname:`), "x/docs.md").criterion.blocks;
     for (const b of ["blocks: breaks, crashes", "blocks:", "reach: none", "reach: everyone", "reach:"]) expect(() => rule(b)).toThrow(/^x\/docs\.md: (blocks|reach) lists some of /);
     expect(rule("blocks: misleads, breaks\nreach: [rare, normal]")).toEqual({ harms: ["breaks", "misleads"], reaches: ["normal", "rare"] });
     expect(rule("blocks: all\nreach: all")).toEqual({ harms: ["breaks", "misleads", "slows", "polish"], reaches: ["normal", "maintainer", "rare"] });
     expect(rule("blocks: none")).toEqual({ harms: [], reaches: ["normal"] });
     expect(parseCriterion("docs", DOCS).criterion.blocks).toEqual({ harms: ["breaks", "misleads"], reaches: ["normal"] });
-    expect(() => parseCriterion("docs", DOCS.replace("judges:", "minimum: 8\njudges:"))).toThrow(/unknown field "minimum"/);
+    expect(() => parseCriterion("docs", DOCS.replace("name:", "minimum: 8\nname:"))).toThrow(/unknown field "minimum"/);
     // A byte order mark and Windows line ends are fine.
-    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["decision", "file"]);
+    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.name).toEqual("Documented");
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
   });
 
@@ -162,10 +180,6 @@ describe("the criteria", () => {
     expect(renderCriterion(DEFAULT_CRITERIA.find((c) => c.id === "security")!)).toContain("\nblocks: all\nreach: all\n");
     expect(renderCriterion(DEFAULT_CRITERIA.find((c) => c.id === "bugs")!)).toContain("\nblocks: breaks, misleads\nreach: all\n");
     expect(renderCriterion(DEFAULT_CRITERIA.find((c) => c.id === "ux")!)).toContain("\nblocks: breaks, misleads\nreach: normal\n");
-  });
-
-  it("give the manifest's diagrams to Design only", () => {
-    expect(DEFAULT_CRITERIA.filter((c) => c.judges.includes("diagram")).map((c) => c.id)).toEqual(["design"]);
   });
 
   it("refuse an empty folder rather than evaluating nothing", () => {

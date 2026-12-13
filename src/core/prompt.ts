@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, showingFor, unclearIn, withoutCode } from "./manifest.ts";
+import { verifyItems, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, showingFor, unclearIn, withoutCode } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -16,6 +16,7 @@ import {
   type RemarkState,
   type ResponseVerdict,
   HARMS,
+  MAX_SCORE,
   REACHES,
   VERIFY,
   VERIFY_CRITERION,
@@ -25,12 +26,14 @@ import {
   type Extract,
   LOCATION_ROLES,
   SIDES,
+  checkScore,
+  isCheckOk,
   isProofItem,
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
-import { MAX_SCORE, proofOf, scoreOf } from "./scores.ts";
+import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, isUserAccepted, latestOnItems, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
+import { proofOf, scoreOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 
@@ -38,7 +41,6 @@ const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 /** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
 export function resultSchema(criteria: CriterionId[]) {
   const crit = { type: "string", enum: criteria };
-  const score = { type: "integer", minimum: 0, maximum: MAX_SCORE };
   const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
   const locations = {
     locations: {
@@ -68,12 +70,12 @@ export function resultSchema(criteria: CriterionId[]) {
       }),
     },
   };
-  // A reviewer's summary scores come from its findings: verify alone scores its own.
-  const summary = criteria.includes(VERIFY) ? obj({ criterion: crit, score, summary: { type: "string" } }) : obj({ criterion: crit, summary: { type: "string" } });
+  // lr derives each criterion's mark: a reviewer's score from its findings, verify's check from its items.
+  const checks = criteria.includes(VERIFY) ? { context: { type: "array", items: obj({ item: { type: "string" }, ok: { type: "boolean" }, note: { type: "string" } }) } } : {};
   return obj({
-    summary: { type: "array", items: summary },
+    summary: { type: "array", items: obj({ criterion: crit, summary: { type: "string" } }) },
     ...code,
-    context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
+    ...checks,
     verdicts: {
       type: "array",
       items: obj({ remark: { type: "integer", minimum: 1 }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed, ...VERDICTS.unanswered] }, note: { type: "string" }, ...locations }),
@@ -195,6 +197,15 @@ export function renderRemarks(remarks: Remark[]): string {
     .join("\n");
 }
 
+/**
+ * What verify answers a dispute that says an item cannot be checked: an item no evidence proves here
+ * does not hold. The owner finds another way to prove it; only the user takes it unproved.
+ */
+const UNPROVED = `An item that no evidence proves here (its evidence cannot run, was not run, or shows nothing) does not hold: it stays ✗. Disagree with a dispute whose reason is that the item cannot be checked, and say what would prove it: another way to run its evidence, or another acceptance criterion that gives the same confidence. Only the user takes a request left unproved, when they settle the dispute.`;
+
+/** What a verdict that closes a remark of verify says of its item: ✓, unless it still fails, and then the remark stays open. */
+const CLOSING = `An item whose remark you judge fixed, or whose dispute you agree with, is ✓ in this result. When it still fails, for its first reason or another, keep its remark open (the verdict that says so: \`not_fixed\`, \`disagree\` or \`holds\`, as its state allows) and say what fails now.`;
+
 /** The disputes accepted on a reviewer's criteria: closed for good, not to be raised again. */
 export const renderAccepted = (remarks: Remark[]) => remarks.map((r) => `- [${r.criterion}] ${r.title} (${remarkWhere(r)})`).join("\n");
 
@@ -305,9 +316,35 @@ ${renderRemarks(mine)}${verdictGuide}`,
   );
 }
 
+/** The disputes accepted on the agent's criteria: closed for good, not to be raised again. */
 function acceptedSection(accepted: Remark[]): string {
   if (!accepted.length) return "";
   return section("Remarks closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderAccepted(accepted)}`);
+}
+
+/**
+ * Verify's items whose latest remark is a dispute accepted, each with the failure it was about:
+ * those verify agreed with hold (✓), unless the item fails anew; those the user accepted are taken
+ * as they are. Each with what verify said last of its failure. An item whose latest remark is open
+ * is judged through that remark.
+ */
+function verifyAcceptedSection(remarks: Remark[]): string {
+  const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.detail}`;
+  const accepted = [...latestOnItems(remarks).values()].filter((r) => r.state === "dispute_accepted");
+  const byVerify = accepted.filter((r) => !isUserAccepted(r));
+  const byUser = accepted.filter(isUserAccepted);
+  if (!byVerify.length && !byUser.length) return "";
+  return section(
+    "Remarks closed for good",
+    [
+      byVerify.length &&
+        `The owner disputed these, and verify agreed: the item holds. Mark each ✓, unless it now fails for another reason than the one below: a ✗ on it opens a new remark, saying what fails now.\n\n${byVerify.map(line).join("\n")}`,
+      byUser.length &&
+        `The user accepted these as they are, though verify found them failing: check each as it is, ✗ when it still fails. A ✗ on one opens no remark while the item says the same.\n\n${byUser.map(line).join("\n")}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  );
 }
 
 const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can show: what you ran and saw, or the code that shows it. Prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
@@ -340,9 +377,6 @@ export const HOW_YOU_KNOW_MAX = 200;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
 export const SENTENCE_WORDS = 25;
 
-/** How verify scores the items it checks, which are no findings. */
-const VERIFY_SCALE = "8–9: minor. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).";
-
 /** How a reviewer rates its findings: two facts, from which lr derives the score and whether it blocks. */
 const findingScoring = () =>
   section(
@@ -356,30 +390,31 @@ Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine.
 The summary of each criterion says what keeps it from ${MAX_SCORE}: lr scores it from your findings and the remarks you keep open.`,
   );
 
-/** How verify scores the items it checks. */
-const itemScoring = () =>
+/** How verify checks its items: each holds or not, and a ✗ is a remark that blocks the change. */
+const itemChecking = () =>
   section(
-    "How to score",
-    `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${VERIFY_SCALE}
-Be calibrated. Do not lower a score without a concrete reason you can state.
-Every score below ${MAX_SCORE} comes with what keeps it from ${MAX_SCORE}, precise enough for the owner to reach ${MAX_SCORE}. lr submit refuses a score below ${MAX_SCORE} without it.`,
+    "How to check",
+    `Each item is a check: \`ok: true\` (✓) when it holds, \`ok: false\` (✗) when it does not. There is no score and nothing between: a doubt you can state is a ✗, and every ✗ is a remark the owner must fix before the change is done. lr marks the request met (✓) only when every item is ✓.
+Do not mark an item ✗ without a concrete reason you can state.
+Every ✗ comes with what fails, precise enough for the owner to make it ✓. lr submit refuses a ✗ without it.`,
   );
 
-const WRITING = section(
+/** How to write for the page; `isVerify`: verify, whose notes go with a ✗, where a reviewer's summary says what keeps its criterion from 10. */
+const writing = (isVerify: boolean) => section(
   "How to write",
   `Everything you write is read on the page by the owner and the user, who read it in a few seconds and may not have seen the code. Write so that they understand it at first reading:
-- A note below 10 says only what keeps the score from 10, then what to do to reach 10. Not what works: the score already says it.
+${isVerify ? "- A note on a ✗ says only what fails, then what to do to make it ✓. Not what works: the ✓ already says it." : "- A summary says only what keeps its criterion from 10, then what to do to reach 10. Not what works."}
 - Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
 - Say what goes wrong for the user, not how the code is built: "An empty comment is saved" rather than "validate() skips the empty-string branch".
 - No file name, no id (of a finding or an item such as evidence:e2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
-- In a summary or a note, not what you read or ran, unless it is why the score is below 10 ("the command fails when replayed"). A finding says it in \`how_you_know\`.
+- In a summary or a note, not what you read or ran, unless it is why ${isVerify ? "an item is ✗" : "a problem matters"} ("the command fails when replayed"). A finding says it in \`how_you_know\`.
 
 lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}, a \`how_you_know\` of ${HOW_YOU_KNOW_MAX}.`,
 );
 
-/** What the agent is asked to judge of the owner's manifest. */
-function contextAsk(m: Manifest | null, items: string[], assignments: string[]): string {
-  if (!items.length) return m ? "an empty list: none of the owner's items is for your criteria to judge." : "an empty list: the owner provided nothing besides the code.";
+/** What verify is asked to check of the owner's manifest: each item, ✓ or ✗. */
+function contextAsk(items: string[]): string {
+  if (!items.length) return "an empty list: the owner provided nothing besides the code.";
   const has = (kind: string) => items.some((i) => i.startsWith(`${kind}:`));
   const questions = [
     has("decision") && "does the decision hold",
@@ -387,11 +422,9 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
     has("acceptance_criterion") && "did evidence that proves the criterion pass and show it working",
     has("invariant") && "did evidence that proves the invariant pass and show it still holds",
     has("evidence") && "does the evidence pass when you run it, and show what it proves",
-    has("proof") && "does what you saved show the criterion working to a reader who never ran it (10 when it does, 0 when it does not: nothing between)",
-    has("diagram") && "is the diagram true to the code",
-    has("file") && "is the document right",
+    has("proof") && "does what you saved show the criterion working to a reader who never ran it",
   ].filter(Boolean);
-  return `a score for each item of the owner's below, through your criteria, with a note of one sentence (required below 10: what keeps it from 10): ${questions.join("; ")}. A false claim scores low. One entry per line:\n\n${assignments.join("\n")}`;
+  return `a check for each item of the owner's below, \`ok\` true (✓) or false (✗), with a note of one sentence (required on a ✗: what fails): ${questions.join("; ")}. A false claim is ✗. One entry per item:\n\n${items.map((item) => `  - ${item}`).join("\n")}`;
 }
 
 const verdictsAsk = (mine: Remark[]) =>
@@ -399,12 +432,11 @@ const verdictsAsk = (mine: Remark[]) =>
     ? `one entry per open remark listed above (${mine.map((r) => `${r.number} → ${r.criterion}`).join(", ")}): \`remark\` its number, \`verdict\` one of ${[...new Set(mine.map((r) => verdictsFor(r).join("/")))].join(", ")} as its state allows.`
     : "an empty list.";
 
-function returnSection(crits: Criterion[], context: string, mine: Remark[], language: string): string {
+function returnSection(crits: Criterion[], mine: Remark[], language: string): string {
   return section(
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): one or two sentences on the whole change: what keeps it from 10, or that there is nothing to say. Not what you read or ran.
 - \`findings\`: each problem you found, one entry each. \`criterion\`, \`harm\` and \`reach\`, as above. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong, for whom and in which case, in one or two sentences. \`how_you_know\`: how you know it, in one or two sentences: what you ran and what it showed (the command in backticks), or what the code shows, pointed at by a \`context\` location; the owner checks the finding from it without searching again. \`fix\`: what to do instead, in one sentence. Each of these answers its own question: do not repeat in one what another says, nor what the locations show. \`locations\`: the code the finding is about, as ranges of lines, each one a place the reader needs; give no code: lr reads it with git and shows it next to the finding. Each has \`path\` (from the root of the repository), \`line_start\` and \`line_end\` (both required, from 1), \`side\` (\`head\` for the code as it is now, \`base\` for the code before the change, such as lines it removed), \`role\` (\`problem\`: where the defect is; \`context\`: code needed to understand it, such as a caller the change breaks; \`change\`: a place outside the diff that must change too) and \`note\` (one sentence on why this place is shown). A missing test points at the code it should cover. Point outside the diff only when the change makes that code wrong, or when that code must change because of it: a problem that was there before the branch is no finding. An empty list when you found nothing.
-- \`context\`: ${context}
 - \`verdicts\`: ${verdictsAsk(mine)}
 - \`runs\` and \`unconfirmed\`: empty lists.
 Write everything in ${language}, plainly.`,
@@ -435,7 +467,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const verify = spec.criteria.find((c) => c.id === VERIFY) ?? VERIFY_CRITERION;
-  const items = m ? contextItems(m, { criteria: [VERIFY], defs: spec.criteria }).map((x) => x.item) : [];
+  const items = m ? verifyItems(m).map((x) => x.item) : [];
   const carried = agent.carried ?? [];
   const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
   const scripts = (agent.scripts ?? []).filter((x) => ids.includes(x.evidence));
@@ -444,8 +476,8 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     introSection(spec, agent, checkout, { runs: true, nothingToRun: carried.length > 0 && !ids.length, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
-    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you score below 10 that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),
-    acceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted")),
+    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}\n${UNPROVED}\n${CLOSING}`),
+    verifyAcceptedSection(remarks),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
     carried.length
       ? section(
@@ -468,7 +500,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
       : agent.readOnly
       ? section(
           "The evidence",
-          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run, and judge the rest from the code. Check each human proof 0, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
+          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run. Mark ✗ each such evidence item, each criterion or invariant that only such items prove, and so the coverage: lr takes them as ✓ only from a run that passed. Judge the decisions from the code. Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
         )
       : section(
       "How to run the evidence",
@@ -476,15 +508,15 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
 
 An evidence item with \`shows\` makes the human proof of the criteria it proves: make what it says, in the form that makes the criterion plain to a reader who never runs it. Screenshots for how a screen looks, desktop and mobile; a video for an interaction or steps that follow each other; the command's output for a command. Crop a screenshot to what it proves. Save what makes the proof again (a Playwright script, its test data) under \`.lr-runs/\` too, and give it in the run's \`script\`: the next pass runs it instead of finding its way anew.
 
-Follow the steps as written. When they leave something out, do what a reader would guess, then lower the evidence's score and say what is missing. When you cannot run an evidence item at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
+Follow the steps as written. When they leave something out, do what a reader would guess, then mark the evidence ✗ and say what is missing. When you cannot run an evidence item at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
-    itemScoring(),
-    WRITING,
+    itemChecking(),
+    writing(true),
     section(
       "What to return",
-      `- \`summary\`: one entry, criterion ${VERIFY}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
-- \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${VERIFY} → ${item}`))}
-- \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
+      `- \`summary\`: one entry, criterion ${VERIFY}: one or two sentences on whether the request is met: when an item is ✗, what fails (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
+- \`context\`: ${contextAsk(items)}
+- \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave them out of \`context\`. An empty list when there is none.
 - \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout; \`script\`: the paths of what makes its human proof again (an empty list for evidence without \`shows\`). A pass or a fail needs an output or a screenshot.${carried.length ? " None for the evidence that already passed." : ""}
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
@@ -510,8 +542,6 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   if (agent.criteria.includes(VERIFY)) return buildVerifyPrompt(spec, agent, files, remarks, opts);
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
-  const items = m ? contextItems(m, { criteria: agent.criteria, defs: spec.criteria }).map((x) => x.item) : [];
-  const assignments = items.flatMap((item) => judgingCriteria(item, agent.criteria, spec.criteria).map((criterion) => `  - ${criterion} → ${item}`));
   const crits = spec.criteria.filter((c) => agent.criteria.includes(c.id));
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => c !== VERIFY && !agent.criteria.includes(c));
   const mine = askedRemarks(remarks, agent);
@@ -524,14 +554,13 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     acceptedSection(remarks.filter((r) => agent.criteria.includes(r.criterion) && r.state === "dispute_accepted")),
     tasksSection(mine),
     findingScoring(),
-    WRITING,
-    returnSection(crits, contextAsk(m, items, assignments), mine, m?.language ?? "English"),
+    writing(false),
+    returnSection(crits, mine, m?.language ?? "English"),
     handInSection(agent.criteria, resultFile, submit),
     filesSection(files),
   ].join("").trimEnd() + "\n";
 }
 
-const clampScore = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(MAX_SCORE, Math.round(v))) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 const JSON_ESCAPES = new Set(['"', "\\", "/", "b", "f", "n", "r", "t"]);
@@ -713,28 +742,30 @@ export function resultIssues(
   r: AgentResult,
   criteria: CriterionId[],
   manifest: Manifest | null = null,
-  defs: Criterion[] = [],
   asked: Remark[] = [],
 ): string[] {
   const byNumber = new Map(asked.map((x) => [x.number, x] as const));
-  const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
+  const context = counts((r.context ?? []).map(({ item }) => item));
   const verdicts = counts((r.verdicts ?? []).map((v) => String(v.remark)));
-  const items = manifest ? contextItems(manifest) : [];
+  const items = manifest ? verifyItems(manifest) : [];
   return criteria.flatMap((c) => {
     const out: string[] = [];
+    const isVerify = c === VERIFY;
+    const verifyChecks = isVerify ? (r.context ?? []) : [];
     const summaries = r.summary.filter((s) => s.criterion === c).length;
     if (!summaries) out.push(`no summary for ${c}`);
     if (summaries > 1) out.push(`duplicate summaries for ${c}`);
-    // A score below 10 says what keeps it from 10: without it, the owner cannot reach 10.
-    if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary)) out.push(`the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
-    const mute = (r.context ?? []).filter((x) => x.criterion === c && x.score < MAX_SCORE && !x.note).map((x) => x.item);
-    if (mute.length) out.push(`${c} scores below 10 without a note saying what keeps them from 10, for manifest items ${list(mute)}`);
+    // A ✗ or a score below 10 says what fails: without it, the owner cannot fix it.
+    if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary))
+      out.push(isVerify ? `the ${c} summary is empty, though it is ✗: say what fails` : `the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
+    const mute = verifyChecks.filter((x) => !isCheckOk(x.score) && !x.note).map((x) => x.item);
+    if (mute.length) out.push(`${c} marks ✗ without a note saying what fails, for manifest items ${list(mute)}`);
     // What the page shows the user: plain, and short.
     for (const s of r.summary.filter((x) => x.criterion === c)) {
       const why = unplain(s.summary, SUMMARY_MAX);
       if (why) out.push(`the ${c} summary ${why}`);
     }
-    for (const x of (r.context ?? []).filter((x) => x.criterion === c)) {
+    for (const x of verifyChecks) {
       const why = unplain(x.note, NOTE_MAX);
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
@@ -758,22 +789,24 @@ export function resultIssues(
       if (why) out.push(`the ${c} verdict note on remark ${v.remark} ${why}`);
       if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && remark?.locations.length)
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
-      // A verify remark is its item below 10: kept open, its item cannot score 10 in the same result.
-      const item = c === VERIFY && remark?.item;
-      if (item && KEEPS_OPEN.includes(v.verdict) && (r.context ?? []).some((x) => x.criterion === c && x.item === item && x.score >= MAX_SCORE))
-        out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} scores ${MAX_SCORE}: score the item as the remark stands, or judge the remark fixed`);
+      // A verify remark is its item ✗: kept open, its item cannot be ✓ in the same result; closed, it cannot be ✗.
+      const item = isVerify && remark?.item;
+      const mark = item ? verifyChecks.find((x) => x.item === item) : undefined;
+      if (mark && KEEPS_OPEN.includes(v.verdict) && isCheckOk(mark.score))
+        out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} is ✓: mark the item ✗ as the remark stands, or judge the remark fixed`);
+      if (mark && !KEEPS_OPEN.includes(v.verdict) && !isCheckOk(mark.score))
+        out.push(`the ${c} verdict on remark ${v.remark} closes it (${v.verdict}) while ${item} is ✗: mark the item ✓ when it holds; when it still fails, for this reason or another, keep the remark open and say what fails now`);
     }
-    const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
-    const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
-    const unjudged = judges.filter(({ item }) => !context.has(`${item}\0${c}`) && !leftToUser.has(item));
-    if (unjudged.length) out.push(`no ${c} score for manifest items ${list(unjudged.map(({ item }) => item))}`);
-    const twice = judges.filter(({ item }) => context.get(`${item}\0${c}`)! > 1);
-    if (twice.length) out.push(`duplicate ${c} scores for manifest items ${list(twice.map(({ item }) => item))}`);
-    if (c === VERIFY && manifest) {
+    if (isVerify && manifest) {
+      const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
+      const unchecked = items.filter(({ item }) => !context.has(item) && !leftToUser.has(item));
+      if (unchecked.length) out.push(`no ${c} check for manifest items ${list(unchecked.map(({ item }) => item))}`);
+      const checkedTwice = items.filter(({ item }) => context.get(item)! > 1);
+      if (checkedTwice.length) out.push(`duplicate ${c} checks for manifest items ${list(checkedTwice.map(({ item }) => item))}`);
       const ran = counts((r.runs ?? []).map((x) => x.evidence));
       const left = manifest.evidence.filter((x) => !ran.has(x.id)).map((x) => x.id);
       const proven = (r.unconfirmed ?? []).filter((id) => manifest.decisions.find((d) => d.id === id)?.agreed);
-      if (proven.length) out.push(`the decisions ${list(proven)} give where the requester agreed: score them, low when the evidence does not say so`);
+      if (proven.length) out.push(`the decisions ${list(proven)} give where the requester agreed: check them, ✗ when the evidence does not say so`);
       if (left.length) out.push(`no run for the evidence ${list(left)}`);
       const twice = manifest.evidence.filter((x) => ran.get(x.id)! > 1).map((x) => x.id);
       if (twice.length) out.push(`several runs for the evidence ${list(twice)}`);
@@ -783,25 +816,26 @@ export function resultIssues(
         const odd = x.media.filter((p) => !MEDIA_EXT.includes(extOf(p)));
         if (odd.length) out.push(`the run of ${x.evidence} gives media that is no image or video (${odd.join(", ")}): ${MEDIA_EXT.join(", ")}`);
       }
-      // A criterion or an invariant holds only through its evidence's runs: a 10 without them is not earned.
+      // A criterion or an invariant holds only through its evidence's runs: a ✓ without them is not earned.
       const results = new Map<string, Pick<EvidenceRun, "result">>();
       for (const x of r.runs ?? []) results.set(x.evidence, x);
       const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
-      const tens = new Set((r.context ?? []).filter((x) => x.criterion === VERIFY && x.score >= MAX_SCORE).map((x) => x.item));
-      const unearned = unproven.filter(({ item }) => tens.has(item)).map(({ item }) => item);
-      if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: score ${unearned.length === 1 ? "it" : "them"} below 10`);
-      if (unproven.length && tens.has("coverage:intent"))
-        out.push(`coverage:intent scores 10 while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
-      const proofs = (r.context ?? []).filter((x) => x.criterion === VERIFY && isProofItem(x.item));
-      const between = proofs.filter((x) => x.score !== 0 && x.score < MAX_SCORE).map((x) => x.item);
-      if (between.length) out.push(`${list(between)} ${between.length === 1 ? "is a check" : "are checks"}, not a score: 10 when shown, 0 when missing`);
+      const oks = new Set(verifyChecks.filter((x) => isCheckOk(x.score)).map((x) => x.item));
+      const unearned = unproven.filter(({ item }) => oks.has(item)).map(({ item }) => item);
+      if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: mark ${unearned.length === 1 ? "it" : "them"} ✗`);
+      // An evidence item holds only when its run passed (a missing run is reported above).
+      const failed = manifest.evidence.filter((x) => oks.has(`evidence:${x.id}`) && results.has(x.id) && results.get(x.id)!.result !== "pass").map((x) => `evidence:${x.id}`);
+      if (failed.length) out.push(`the run of ${list(failed)} did not pass: mark ${failed.length === 1 ? "it" : "them"} ✗`);
+      if (unproven.length && oks.has("coverage:intent"))
+        out.push(`coverage:intent is ✓ while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
+      const proofs = verifyChecks.filter((x) => isProofItem(x.item));
       const runs = new Map((r.runs ?? []).map((x) => [x.evidence, x] as const));
       const leftSomethingToSee = (run: EvidenceRun | undefined) => run?.result === "pass" && (run.media.length > 0 || !!run.output);
       const unseen = proofs
-        .filter((x) => x.score >= MAX_SCORE)
+        .filter((x) => isCheckOk(x.score))
         .filter((x) => !showingFor(manifest, x.item.slice("proof:".length)).some((e) => leftSomethingToSee(runs.get(e.id))))
         .map((x) => x.item);
-      if (unseen.length) out.push(`${list(unseen)} ${unseen.length === 1 ? "is" : "are"} checked as shown while no run that passed of the evidence that shows ${unseen.length === 1 ? "it" : "them"} saved anything to see: score 0`);
+      if (unseen.length) out.push(`${list(unseen)} ${unseen.length === 1 ? "is" : "are"} checked as shown while no run that passed of the evidence that shows ${unseen.length === 1 ? "it" : "them"} saved anything to see: mark ${unseen.length === 1 ? "it" : "them"} ✗`);
     }
     const mine = asked.filter((x) => x.criterion === c);
     const unanswered = mine.filter((x) => !verdicts.has(String(x.number)));
@@ -818,7 +852,6 @@ export function parseResult(
   code: CodeSource,
   criteria: CriterionId[],
   manifest: Manifest | null,
-  defs: Criterion[],
   asked: Remark[] = [],
 ): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
@@ -853,11 +886,11 @@ export function parseResult(
     if (Array.isArray(read)) unreadable.push(`finding ${i + 1}: ${read.join("; ")}`);
     else findings.push(read);
   });
-  const items = new Set(manifest ? contextItems(manifest).map((x) => x.item) : []);
-  const context: ContextScore[] = arr(r.context).flatMap((c) => {
-    const score = clampScore(c.score);
+  // Verify's checks only: a reviewer judges the code, not the manifest.
+  const items = new Set(manifest && criteria.includes(VERIFY) ? verifyItems(manifest).map((x) => x.item) : []);
+  const checked: ContextScore[] = arr(r.context).flatMap((c) => {
     const item = str(c.item);
-    return items.has(item) && isCrit(c.criterion) && judgingCriteria(item, criteria, defs).includes(c.criterion) && score !== null ? [{ item, criterion: c.criterion, score, note: str(c.note) }] : [];
+    return items.has(item) && typeof c.ok === "boolean" ? [{ item, score: checkScore(c.ok), note: str(c.note) }] : [];
   });
   const verdicts: ResponseVerdict[] = [];
   for (const v of arr(r.verdicts)) {
@@ -877,12 +910,24 @@ export function parseResult(
     }
     verdicts.push({ remark: remark.number, criterion: remark.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
-  // A reviewer's score per criterion: its worst finding or remark it keeps open, 10 without one. Verify scores its own.
+  // The departing decisions verify leaves to the user: those of the manifest only, by their id.
+  const departing = new Set(criteria.includes(VERIFY) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);
+  const unconfirmed = [
+    ...new Set(
+      (Array.isArray(r.unconfirmed) ? r.unconfirmed : [])
+        .map((x) => str(x).replace(/^decision:/, ""))
+        .filter((x) => departing.has(x)),
+    ),
+  ];
+  // A departure left to the user is not verify's to check.
+  const context = checked.filter((c) => !unconfirmed.some((id) => c.item === `decision:${id}`));
+  // A reviewer's score per criterion: its worst finding or remark it keeps open, 10 without one.
+  // Verify's check: ✓ when every item it checked is ✓.
   const keptOpen = verdicts.filter((v) => KEEPS_OPEN.includes(v.verdict)).flatMap((v) => byNumber.get(v.remark) ?? []);
-  const scoreFor = (c: CriterionId, given: unknown) =>
-    c === VERIFY ? clampScore(given) : Math.min(MAX_SCORE, ...[...findings, ...keptOpen].filter((x) => x.criterion === c).map((x) => x.score));
+  const scoreFor = (c: CriterionId) =>
+    c === VERIFY ? checkScore(context.every((x) => isCheckOk(x.score))) : Math.min(MAX_SCORE, ...[...findings, ...keptOpen].filter((x) => x.criterion === c).map((x) => x.score));
   const summary = arr(r.summary).flatMap((s) => {
-    const score = isCrit(s.criterion) ? scoreFor(s.criterion, s.score) : null;
+    const score = isCrit(s.criterion) ? scoreFor(s.criterion) : null;
     return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, summary: str(s.summary) }] : [];
   });
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
@@ -895,15 +940,6 @@ export function parseResult(
     const paths = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string" && !!p.trim()).map((p) => p.trim()) : []);
     return [{ evidence, result, output: str(x.output), media: paths(x.media), script: paths(x.script) }];
   });
-  // The departing decisions verify leaves to the user: those of the manifest only, by their id.
-  const departing = new Set(criteria.includes(VERIFY) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);
-  const unconfirmed = [
-    ...new Set(
-      (Array.isArray(r.unconfirmed) ? r.unconfirmed : [])
-        .map((x) => str(x).replace(/^decision:/, ""))
-        .filter((x) => departing.has(x)),
-    ),
-  ];
   if (!summary.length) throw new Error("The agent's answer has no summary.");
-  return { summary, findings, context: context.filter((c) => !unconfirmed.some((id) => c.item === `decision:${id}`)), verdicts, runs, unconfirmed };
+  return { summary, findings, context, verdicts, runs, unconfirmed };
 }

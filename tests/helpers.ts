@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentResult, EvalEvent, Evaluation } from "../src/core/model.ts";
+import { VERIFY_KINDS, type AgentResult, type EvalEvent, type Evaluation } from "../src/core/model.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { CodeSource } from "../src/core/extracts.ts";
 
@@ -84,14 +84,14 @@ export const DEFAULT_VERDICT: FakeVerdict = (_, state) => (state === "fixed, to 
 export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerdict = DEFAULT_VERDICT, found = true) {
   const bugs = found && criteria.includes("bugs");
   const verdicts = verdictsAsked(prompt).map((x) => ({ ...x, verdict: verdict(x.remark, stateIn(prompt, x.remark)) }));
-  // A remark the reviewer keeps open lowers its criterion, as a finding does: its summary says why. Verify alone gives a score.
+  // A remark the reviewer keeps open lowers its criterion, as a finding does: its summary says why. Verify's items are ✗ here: its summary says why too.
   const low = (c: string) => (c === "bugs" && bugs) || verdicts.some((v) => v.criterion === c && ["not_fixed", "disagree", "holds"].includes(v.verdict));
   return {
-    summary: criteria.map((c) => ({ criterion: c, ...(c === "verify" ? { score: low(c) ? 2 : 10 } : {}), summary: low(c) ? `Summary of ${c}.` : "" })),
+    summary: criteria.map((c) => ({ criterion: c, summary: low(c) || c === "verify" ? `Summary of ${c}.` : "" })),
     findings: bugs ? [{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Wrong factor", detail: "Doubles.", how_you_know: "The factor is 2.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
-    // A human proof is a check, shown or missing: shown here, as every run passes and prints what it did.
-    context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) =>
-      item!.startsWith("proof:") ? { item: item!, criterion: criterion!, score: 10, note: "" } : { item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` },
+    // Verify's checks (a reviewer's prompt lists none): each human proof is shown here, as every run passes and prints what it did; its other items are ✗.
+    context: [...prompt.matchAll(new RegExp(`^  - ((?:${VERIFY_KINDS.join("|")}):\\S+)$`, "gm"))].map(([, item]) =>
+      item!.startsWith("proof:") ? { item: item!, ok: true, note: "" } : { item: item!, ok: false, note: `Checked ${item!.replace(":", " ")}.` },
     ),
     verdicts: verdicts.map(({ remark, criterion, verdict: v }) => {
       const stillAt = (v === "not_fixed" || v === "holds") && criterion !== "verify" ? { locations: [AT_FACTOR] } : {};
@@ -111,9 +111,9 @@ export function review(evals: Evals, id: number, verdict?: FakeVerdict, found = 
   return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
-/** A verify item at `score`: a human proof, a check, is missing below 10 and shown at 10. */
-export const atScore = <T extends { item: string; note: string }>(c: T, score: number) =>
-  c.item.startsWith("proof:") ? { ...c, score: score < 10 ? 0 : 10, note: score < 10 ? "No screenshot shows it." : "" } : { ...c, score };
+/** A verify item checked `ok` (✓) or not (✗), a ✗ with what fails. */
+export const atCheck = <T extends { item: string; note: string }>(c: T, ok: boolean) =>
+  ({ ...c, ok, note: ok ? "" : c.item.startsWith("proof:") ? "No screenshot shows it." : c.note || "It fails." });
 
 /** The smallest valid manifest: the intent, one acceptance criterion, no invariant nor decision, and the evidence that proves the criterion. */
 export const MANIFEST = {

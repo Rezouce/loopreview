@@ -5,11 +5,11 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isProofItem, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
+import { ACCEPTED_UNPROVED, checkScore, markText, DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, ruleText, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { ruleText, verifyRuns, proofOf, contextNotes, itemOk, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
 import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
@@ -86,12 +86,17 @@ export const IMPACT_USAGE = `  lr impact [--pr NUMBER|URL | --head H] [--base B]
 /** The usage of lr verify, in lr help and alone in lr help verify. */
 export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--replace] [--json]
       One pass of verify on the branch's analysis: does the change do what was asked? It runs the
-      evidence, makes each acceptance criterion's human proof (what a reader sees on the page) and
-      checks it ✓ or ✗, checks that the acceptance criteria cover the request and judges the
-      decisions; it does not judge the code. A ✗ opens a remark to fix. It writes verify's brief: the analysis, verify's earlier remarks
-      with their states, and the owner's answers (lr respond), each to judge. Evidence that passed
+      evidence, makes each acceptance criterion's human proof (what a reader sees on the page),
+      checks that the acceptance criteria cover the request and judges the decisions, each item
+      ✓ or ✗, with no score; it does not judge the code. A ✗ opens a remark to fix, unless one is
+      open on that item already or the user accepted the item unproved (lr settle). It writes
+      verify's brief: the analysis, verify's earlier remarks with their states, and the owner's
+      answers (lr respond), each to judge. Evidence that passed
       in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
       branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
+      To align a branch, ask your agent to "align" it: the loopreview skill runs lr analyze and
+      lr impact, then lr verify again after each set of fixes, until a pass leaves no verify
+      remark open.
         --agent    verify's agent; by default the user's (lr config verify)
         --pr       a GitHub pull request, by its number or link, that lr analyze --pr analysed: its
                    head is fetched into the branch lr/pr-N, unless one of your branches evaluated
@@ -161,7 +166,9 @@ ${IMPACT_USAGE}
 
   lr settle [<id>] <remark> --accept|--refuse [--note TEXT]
       Records the user's ruling on a dispute the reviewer refused: accepted, the remark is
-      closed; refused, the owner fixes it.
+      closed; refused, the owner fixes it. Accepting a dispute verify refused takes its item
+      unproved: it stays ✗, and verify's verdict with it, but opens no new remark until the owner
+      rewrites the item in the manifest.
 
   Without <id>, lr brief, submit, respond, settle, page and show take the evaluation of the
   current branch. From a branch, they refuse the id of another branch's evaluation, unless
@@ -177,11 +184,12 @@ ${IMPACT_USAGE}
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with the
-                              decisions, the coverage, the criteria, each criterion's human proof
-                              (✓ or ✗), the invariants and each evidence run, then the remarks by who acts next: those the user settles, those
-                              to fix, worst first, each with its number, state, problem, how its
-                              reviewer knows and fix (or the reviewer's last objection), the minor
+  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with its
+                              check (✓ or ✗) of each decision, the coverage, each criterion and its
+                              human proof, each invariant and each evidence run, then the remarks
+                              by who acts next: those the user settles, those to fix, worst
+                              first, each with its number, state, problem, how its reviewer knows
+                              and fix (or the reviewer's last objection), the minor
                               ones, those waiting for a reviewer's verdict, and the closed ones.
                               --markdown: the remarks as a table to send the user as is, each
                               number linking to the remark's page, the fixed and verified ones left out.
@@ -366,9 +374,9 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
   const groups = sortRemarks(shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
-    (r) => `| [${r.number}](${link(r.number)}) | ${isProofItem(r.item) ? "✗" : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+    (r) => `| [${r.number}](${link(r.number)}) | ${markText(r.criterion, r.score)} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
-  return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
+  return ["| Id | Mark | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
 
 /**
@@ -427,7 +435,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   out(`Impact: ${impactLine(e, tip)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
-    out(`${isProofItem(r.item) ? "     ✗" : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
+    out(`${markText(r.criterion, r.score, (n) => `${bar(n)}/10`).padStart(isCheck(r) ? 6 : 0)}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /**
    * What the owner does next: answer what the reviewer said last, else judge the remark from its
    * problem and how its reviewer knows, then apply the fix. A verify remark's problem is its
@@ -450,14 +458,15 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       const s = scores[VERIFY];
       const summary = criterionSummary(shown, VERIFY);
       const at = shown.agents.find((a) => a.criteria.includes(VERIFY));
-      out(`\nVerify: ${s ?? "–"}/10 (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      out(`\nVerify: ${s === undefined ? "–" : checkMark(s)} (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && !isCheckOk(s ?? 0) ? `. ${summary}` : ""}\n`);
       const runs = verifyRuns(shown);
       const toConfirm = unconfirmed(shown);
       const notes = contextNotes(shown);
+      const accepted = userAcceptedItems(remarks);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
       for (const t of e.manifest ? verifyItems(e.manifest) : []) {
-        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === VERIFY);
-        const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
+        const v = notes.get(t.item) ?? [];
+        const ok = itemOk(v);
         const kind = itemKind(t.item);
         const id = t.item.slice(kind.length + 1);
         const run = kind === "evidence" ? runs.get(id) : undefined;
@@ -469,13 +478,13 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
-        const mark = kind !== "proof" ? `${bar(low)}/10` : low === undefined ? "     –" : low >= MAX_SCORE ? "     ✓" : "     ✗";
-        if (low === undefined || low >= MAX_SCORE) {
+        const mark = `     ${ok === null ? "–" : checkMark(checkScore(ok))}`;
+        if (ok !== false) {
           out(`${mark}  ${named}${ran}\n`);
           continue;
         }
         const remark = byItem.get(t.item);
-        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : "";
+        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : accepted.has(t.item) ? ` [${ACCEPTED_UNPROVED}]` : "";
         out(`${mark}  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }
@@ -1054,7 +1063,8 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         const { id } = target(io, evals, idText, values["other-branch"], usage, io.out);
         const r = evals.settle(id, Number(remarkText), !!values.accept, values.note ?? "");
         const path = page(io, evals, id);
-        io.out(`Remark ${r.number} of evaluation #${id}: ${values.accept ? "dispute accepted by the user, closed" : "dispute refused by the user: the owner fixes it"}.\nPage: ${path}\n      ${fileLink(path)}\n`);
+        const unproved = values.accept && r.criterion === VERIFY ? ` Its item stays ✗, accepted by the user unproved, and so does verify's verdict: it opens no new remark until the owner rewrites the item in the manifest.` : "";
+        io.out(`Remark ${r.number} of evaluation #${id}: ${values.accept ? "dispute accepted by the user, closed" : "dispute refused by the user: the owner fixes it"}.${unproved}\nPage: ${path}\n      ${fileLink(path)}\n`);
         return 0;
       }
       case "criteria": {
@@ -1074,7 +1084,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else
           io.out(
             `${set.from ? `From ${set.from}` : "LoopReview's own (lr criteria init writes them out, to change them)"}:\n` +
-              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")}; blocks: ${ruleText(c.blocks)})` : ` (blocks: ${ruleText(c.blocks)})`}\n`).join(""),
+              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question} (blocks: ${ruleText(c.blocks)})\n`).join(""),
           );
         return 0;
       }
@@ -1127,7 +1137,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else if (!list.length) io.out("No evaluation yet: run lr analyze or lr review.\n");
         else
           for (const s of list) {
-            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${v}`).join(", ");
+            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${v === undefined ? v : markText(c, v)}`).join(", ");
             io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}  ${s.open} open ${s.open === 1 ? "remark" : "remarks"}\n`);
           }
         return 0;

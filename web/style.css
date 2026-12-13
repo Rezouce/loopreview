@@ -98,7 +98,7 @@ kbd { font-family: var(--font-mono); font-size: 0.8333rem; line-height: 1.1667re
 .empty h3 { color: var(--foreground); margin: 0 0 0.5rem; font-size: 1.25rem; }
 
 /* Score colours: --h is the hue (0 red → 50 yellow → 135 green), set inline from the score. */
-:root { --sc-text: 32%; --sc-bg: 0.15; --sc-line: 0.13; --sc-bar: 46%; }
+:root { --sc-text: 27%; --sc-bg: 0.15; --sc-line: 0.13; --sc-bar: 46%; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sc-text: 70%; --sc-bg: 0.2; --sc-line: 0.16; --sc-bar: 52%; } }
 :root[data-theme="dark"] { --sc-text: 70%; --sc-bg: 0.2; --sc-line: 0.16; --sc-bar: 52%; }
 .sc { --sat: 72%; display: inline-grid; place-items: center; min-width: 2rem; height: 2rem; padding: 0 0.4rem; border-radius: 0.5rem; font: 700 1.0833rem/1 var(--font-sans); color: hsl(var(--h) var(--sat) var(--sc-text)); background: hsl(var(--h) var(--sat) 50% / var(--sc-bg)); border: 1px solid hsl(var(--h) var(--sat) 45% / 0.45); flex: none; }

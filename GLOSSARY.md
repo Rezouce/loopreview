@@ -16,12 +16,13 @@ is **waiting for its agents**.
 _Avoid_: review, round
 
 **Criterion**:
-One thing an evaluation checks, with a question for the agent, how to score it and the manifest
-items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
+One thing an evaluation checks, with a question for the agent, what it looks at and which of
+its findings block. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
 default LoopReview's nine: code quality, design, no new bugs, no regressions,
 tested, security, performance, UX and accessibility, docs in sync. An evaluation keeps the criteria it was analysed or reviewed with.
 Not an acceptance criterion: a criterion judges how the change is made, an acceptance criterion
 says what the change must do.
+_Avoid_: axis, dimension, check
 
 **Harm** and **reach**:
 The two facts a reviewer gives on each finding, in place of a score. Its harm is what it does to
@@ -44,12 +45,29 @@ LoopReview's own check, a pass like the reviewers': whether the owner's acceptan
 the intent, whether each acceptance criterion and invariant is proved by evidence that passes when
 it runs it, whether each acceptance criterion has its human proof, and whether the owner's
 decisions hold for the user. It keeps what it saw (outputs, screenshots, videos) as the proof
-that the change works, and the scripts that make them, which its next pass runs again. It does not judge the code. Each of its items
-below 10 that no open remark is about becomes a remark. `lr verify` runs one pass, on a branch
-with an analysis only: it judges the owner's answers to its remarks, and does not run again the
-evidence that passed on the same commit with the same steps.
+that the change works, and the scripts that make them, which its next pass runs again. It does not judge the code. It gives
+no score: each item gets a **check**, and each item marked ✗ that no open remark is about becomes
+a remark, unless the user accepted it unproved and the owner has not rewritten it since. `lr verify` runs one pass,
+on a branch with an analysis only: it judges the owner's answers to its remarks, and does not run again the evidence that passed on the same commit with
+the same steps.
 _Avoid_: intent criterion
-_Avoid_: axis, dimension, check
+
+**Check**:
+Verify's verdict on one item of the analysis: ✓ when it holds, ✗ when it does not, nothing
+between. Verify's own verdict on the branch follows from them: ✓ when every item it checked is ✓
+(a departure left to the user aside). lr keeps a check as the score at either end (10 or 0) to
+sort and colour it with the reviewers' scores, but never shows it as a number.
+An item no evidence proves here is ✗: verify agrees with a dispute only when the item holds, and
+marks it ✓. Only the user takes an item unproved, by accepting a dispute verify refused: the
+item stays ✗, the page says the user accepted it, and it opens no new remark until the owner rewrites it in the manifest.
+_Avoid_: verify score, verify note
+
+**Align**:
+A request, not a tool: get the branch to do what was asked. The agent runs `lr analyze` (and
+`lr impact` after it), then `lr verify` in a loop, answering its remarks between passes, until a
+pass of verify leaves none of its remarks open. On a pull request that is not the user's, each
+runs once and nothing is fixed.
+_Avoid_: alignment
 
 **Intent**:
 Why the change exists, the manifest's first section: the request as it was made, the problem it
@@ -65,7 +83,8 @@ What the owner provides besides the code to judge the work. It answers five ques
 intent (why the change exists), the acceptance criteria (how we will know it is done), the
 invariants (what it must not break), the decisions (which choices shaped it) and the evidence
 (what proves it works); then optional screenshots, diagrams and documents. Agents check it
-against the code and score each of its items.
+against the code: verify checks each of its items ✓ or ✗, and the reviewers read it to judge
+the code.
 _Avoid_: brief, description
 
 **Request**:
@@ -122,7 +141,7 @@ The harness a reviewer runs on: `claude` (Claude Code) or `codex`.
 **Score**:
 A number from 0 (serious problem) to 10 (nothing to say). lr derives a finding's from its harm
 and reach (3 to 9), and a reviewer's criterion's from its worst finding or remark it keeps open
-(10 without one). Verify scores the items it checks itself. Where several scores meet, the
+(10 without one). Verify gives no score: it checks. Where several scores meet, the
 lowest counts. A score orders and colours remarks; whether one blocks is its criterion's block
 rule.
 
@@ -161,7 +180,7 @@ only read, "analyse ma branche"): verify runs once, and the owner fixes nothing 
 _Avoid_: analysis (that is what lr analyze stores)
 
 **Remark**:
-A problem an evaluation keeps: a finding, or a verify item below 10. It has a plain
+A problem an evaluation keeps: a finding, or a verify item marked ✗. It has a plain
 **number** in its evaluation, given when it is raised and kept for good; the user names remarks by
 number. When its criterion's block rule blocks it, it is to fix and blocks the change; otherwise
 it is minor (the owner fixes it now or keeps the code as is). There is no later: no remark
