@@ -172,6 +172,9 @@ describe("lr verify", () => {
     expect(stateIn(prompt, remarks[0]!.number)).toBe("fixed, to verify");
     expect(stateIn(prompt, remarks[2]!.number)).toBe("disputed, to judge");
     expect(prompt).toContain("The PDF export comes in another pull request.");
+    // Its remarks are marked ✗ in its brief, never with a score.
+    expect(prompt).toContain(`${remarks[0]!.number} [verify ✗] `);
+    expect(prompt).not.toMatch(/\[verify \d+\/10\]/);
 
     // The first fix holds, the second does not; the first dispute is agreed, the others are not.
     const verdict = (n: number, state: string) =>
@@ -187,6 +190,17 @@ describe("lr verify", () => {
     expect(stateOf(remarks[1]!.number)).toBe("fix_refused");
     expect(stateOf(remarks[2]!.number)).toBe("dispute_accepted");
     for (const x of remarks.slice(3)) expect(stateOf(x.number)).toBe("dispute_refused");
+
+    // The user takes a dispute verify refused: its item stays ✗, opens no remark, and lr show says the user accepted it.
+    const taken = remarks.at(-1)!;
+    expect(stateOf(taken.number)).toBe("dispute_refused");
+    const settled = await lr("settle", String(taken.number), "--accept");
+    expect(settled.out).toContain("Its item stays ✗, accepted by the user unproved, and so does verify's verdict");
+    const third = await lr("verify", "--agent", "claude");
+    const still = checked(promptOf(third.out), false, () => "holds");
+    await submit(agentOf(third.out), { ...still, context: still.context.map((c) => (closed.has(c.item) ? atCheck(c, true) : c)) });
+    expect(new Evals(repo.dir).remarks(new Evals(repo.dir).get(1)).length).toBe(after.length);
+    expect((await lr("show")).out).toMatch(/ {5}✗ {2}[^\n]*\[accepted by the user, unproved\]\n/);
   });
 
   it("does not run again the evidence that passed on this commit with the same steps", async () => {

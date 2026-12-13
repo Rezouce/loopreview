@@ -16,6 +16,7 @@ import {
   type RemarkState,
   type ResponseVerdict,
   HARMS,
+  MAX_SCORE,
   REACHES,
   VERIFY,
   VERIFY_CRITERION,
@@ -32,7 +33,7 @@ import {
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
 import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, userAcceptedItems, verdictsFor } from "./remarks.ts";
-import { MAX_SCORE, proofOf, scoreOf } from "./scores.ts";
+import { proofOf, scoreOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 

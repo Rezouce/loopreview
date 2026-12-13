@@ -1,9 +1,9 @@
 // The manifest on the Analysis tab: what the owner provided besides the code, each item with
 // verify's check of it.
 
-import { isCheckOk, type Manifest } from "../src/core/model.ts";
+import type { Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
-import { lowestScore, type Note } from "../src/core/scores.ts";
+import { itemOk, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
 import { checkBadge, esc, lines, rich } from "../src/core/html.ts";
 
@@ -17,12 +17,6 @@ export interface ManifestView {
   /** Items the reader opened or closed by hand, kept across redraws. */
   open: Map<string, boolean>;
 }
-
-/** Whether verify found the item to hold: ✓ only when every check of it is ✓; null before verify checked it. */
-export const itemOk = (list: Note[]): boolean | null => {
-  const lowest = lowestScore(list);
-  return lowest === null ? null : isCheckOk(lowest);
-};
 
 /** Verify's check of an item, ✓ or ✗, its reasons on hover; nothing before verify checked it. */
 export function itemCheck(list: Note[]): string {

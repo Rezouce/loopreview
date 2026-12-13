@@ -1,9 +1,8 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { MAX_SCORE, VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isOpen, type Agent, type BlockRule, type Harm, type Reach, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
+import { MAX_SCORE, VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isCheckOk, isOpen, type Agent, type BlockRule, type Harm, type Reach, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
-export { MAX_SCORE } from "./model.ts";
 /** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's rule. */
 export const GOOD_SCORE = 8;
 
@@ -40,6 +39,12 @@ export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r)
 
 /** The lowest of the scores given to something, null when nobody scored it yet. */
 export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);
+
+/** Whether verify found an item to hold: ✓ only when every check of it is ✓; null before verify checked it. */
+export const itemOk = (list: { score: number }[]): boolean | null => {
+  const lowest = lowestScore(list);
+  return lowest === null ? null : isCheckOk(lowest);
+};
 
 /** Verify's agents, and the reviewers of the other criteria (the detailed review). */
 export const verifyAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(VERIFY));

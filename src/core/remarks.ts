@@ -116,15 +116,15 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const openItems = new Set<string>();
   /** What each verify item said in the analysis of the latest pass that checked it. */
   const lastDefinition = new Map<string, string | undefined>();
-  /** Verify's items the user accepted as they are, with what each said then. */
-  const userAccepted = new Map<string, string | undefined>();
+  /** What each verify item said when the user last accepted it as it is: userAcceptedItems says whether that still holds. */
+  const acceptedAs = new Map<string, string | undefined>();
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
     r.history.push({ ...ev, state });
   };
   const trackVerifyItem = (r: Remark) => {
     if (!r.item) return;
-    if (r.state === "dispute_accepted" && r.ruling === "accepted") userAccepted.set(r.item, lastDefinition.get(r.item));
+    if (r.state === "dispute_accepted" && r.ruling === "accepted") acceptedAs.set(r.item, lastDefinition.get(r.item));
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
@@ -134,8 +134,6 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     const r: Remark = { number: remarks.length + 1, ...x, blocking, agent: a.id, state: "new", ruling: null, history: [] };
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
-    // A new remark on an item ends the user's acceptance of it, as userAcceptedItems reads it.
-    if (r.item) userAccepted.delete(r.item);
     trackVerifyItem(r);
   };
   const applyPass = (a: Agent, at: string) => {
@@ -151,10 +149,11 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
       trackVerifyItem(r);
     }
     for (const f of result.findings) if (a.criteria.includes(f.criterion)) raise(a, at, { ...f, item: null });
+    const accepted = userAcceptedItems(remarks);
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
         if (c.criterion !== VERIFY || isCheckOk(c.score) || openItems.has(c.item)) continue;
-        if (userAccepted.has(c.item) && userAccepted.get(c.item) === c.definition) continue;
+        if (accepted.has(c.item) && acceptedAs.get(c.item) === c.definition) continue;
         raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] });
       }
   };

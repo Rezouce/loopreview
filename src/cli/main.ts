@@ -9,7 +9,7 @@ import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems
 import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { ruleText, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { ruleText, verifyRuns, proofOf, contextNotes, itemOk, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
 import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
@@ -166,7 +166,9 @@ ${IMPACT_USAGE}
 
   lr settle [<id>] <remark> --accept|--refuse [--note TEXT]
       Records the user's ruling on a dispute the reviewer refused: accepted, the remark is
-      closed; refused, the owner fixes it.
+      closed; refused, the owner fixes it. Accepting a dispute verify refused takes its item
+      unproved: it stays ✗, and verify's verdict with it, but opens no remark while it says the
+      same.
 
   Without <id>, lr brief, submit, respond, settle, page and show take the evaluation of the
   current branch. From a branch, they refuse the id of another branch's evaluation, unless
@@ -456,7 +458,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
       for (const t of e.manifest ? verifyItems(e.manifest) : []) {
         const v = notes.get(t.item) ?? [];
-        const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
+        const ok = itemOk(v);
         const kind = itemKind(t.item);
         const id = t.item.slice(kind.length + 1);
         const run = kind === "evidence" ? runs.get(id) : undefined;
@@ -468,8 +470,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
-        const mark = `     ${low === undefined ? "–" : checkMark(low)}`;
-        if (low === undefined || isCheckOk(low)) {
+        const mark = `     ${ok === null ? "–" : ok ? "✓" : "✗"}`;
+        if (ok !== false) {
           out(`${mark}  ${named}${ran}\n`);
           continue;
         }
@@ -1053,7 +1055,8 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         const { id } = target(io, evals, idText, values["other-branch"], usage, io.out);
         const r = evals.settle(id, Number(remarkText), !!values.accept, values.note ?? "");
         const path = page(io, evals, id);
-        io.out(`Remark ${r.number} of evaluation #${id}: ${values.accept ? "dispute accepted by the user, closed" : "dispute refused by the user: the owner fixes it"}.\nPage: ${path}\n      ${fileLink(path)}\n`);
+        const unproved = values.accept && r.criterion === VERIFY ? ` Its item stays ✗, accepted by the user unproved, and so does verify's verdict: it opens no remark while it says the same.` : "";
+        io.out(`Remark ${r.number} of evaluation #${id}: ${values.accept ? "dispute accepted by the user, closed" : "dispute refused by the user: the owner fixes it"}.${unproved}\nPage: ${path}\n      ${fileLink(path)}\n`);
         return 0;
       }
       case "criteria": {

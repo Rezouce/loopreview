@@ -7,9 +7,9 @@ import { hasAnalysis, isCheckOk, scriptShownName, VERIFY } from "../src/core/mod
 import { checkBadge, checkTag, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
-import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, overall, latest } from "../src/core/scores.ts";
+import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, itemOk, overall, latest } from "../src/core/scores.ts";
 import { lastResponse, userAcceptedItems, waitingFor } from "../src/core/remarks.ts";
-import { acceptedTag, item, itemCheck, itemOk, mediaFile, mediaPair, ownerExtrasHTML, tag, type ManifestView } from "./manifest.ts";
+import { acceptedTag, item, itemCheck, mediaFile, mediaPair, ownerExtrasHTML, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { flash } from "./util.ts";
 import { impactCard } from "./impact.ts";
@@ -77,10 +77,9 @@ function provedBy(m: Manifest, id: string, s: RunState): string {
 }
 
 /** Whether verify saw a criterion's human proof: ✓ shown, ✗ missing with what to make, or nothing before it checked. */
-function proofCheck(v: ManifestView, id: string, score: number | null): string {
+function proofCheck(v: ManifestView, id: string, shown: boolean | null): string {
   const notes = v.notes.get(`proof:${id}`) ?? [];
-  if (score === null) return "";
-  const shown = isCheckOk(score);
+  if (shown === null) return "";
   const why = shown ? "" : notes.filter((n) => n.note).map((n) => rich(n.note)).join("<br>");
   return `<div class="proof"><div class="proof-h">${checkTag(shown)}<span class="mut">${shown ? "Shown on the page" : "No human proof"}</span>${acceptedTag(v, `proof:${id}`)}</div>${why ? `<div class="vnote">${why}</div>` : ""}</div>`;
 }
@@ -89,8 +88,8 @@ function proofCheck(v: ManifestView, id: string, score: number | null): string {
 function criteriaCard(m: Manifest, v: ManifestView, s: RunState): string {
   const body = m.acceptance_criteria
     .map((c) => {
-      const proof = lowestScore(v.notes.get(`proof:${c.id}`) ?? []);
-      return item(v, `acceptance_criterion:${c.id}`, c.what, proof === 0 ? checkTag(false) : "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${proofCheck(v, c.id, proof)}${provedBy(m, c.id, s)}`);
+      const proof = itemOk(v.notes.get(`proof:${c.id}`) ?? []);
+      return item(v, `acceptance_criterion:${c.id}`, c.what, proof === false ? checkTag(false) : "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${proofCheck(v, c.id, proof)}${provedBy(m, c.id, s)}`);
     })
     .join("");
   return `<section class="card"><div class="sect">Acceptance criteria</div>${body}</section>`;
