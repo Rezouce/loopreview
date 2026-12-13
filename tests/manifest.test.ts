@@ -126,7 +126,7 @@ describe("validateManifest", () => {
       "notes unknown field",
     ]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["file:f1"]);
-    expect(contextItems(validateManifest(full).manifest!, { criteria: ["architecture"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["decision:d1", "decision:order", "diagram:flow", "file:f1"]);
+    expect(contextItems(validateManifest(full).manifest!, { criteria: ["design"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["decision:d1", "decision:order", "diagram:flow", "file:f1"]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["verify"], defs: [...DEFAULT_CRITERIA, VERIFY_CRITERION] }).map((x) => x.item)).toEqual([
       "decision:d1",
       "decision:order",
@@ -299,7 +299,7 @@ describe("an evaluation with a manifest", () => {
     repo.write("spec.txt", "The spec.");
     repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
-    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["design"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
     expect(e.intent).toBe("Double f, and keep negative numbers negative. (https://tracker.example/ABC-1)");
     expect(e.manifest!.media[0]!.after).toBe("shot.png");
     expect(e.manifest!.files[0]!.path).toBe("spec.txt");
@@ -328,15 +328,15 @@ describe("an evaluation with a manifest", () => {
     expect(verify).toContain("`context`: a score for each item of the owner's below");
     expect(verify).toContain("- `runs`: one entry per evidence item (t, e2):");
     expect(verify).not.toContain("requirements");
-    // Architecture and Best approach read the decisions too.
+    // Design reads the decisions too.
     for (const item of ["decision:d1", "decision:order", "diagram:flow", "file:f1"]) expect(other).toContain(` → ${item}\n`);
     expect(other).toContain("- `runs` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
     expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked evidence t." }]);
     expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked coverage intent." }]);
     expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked invariant i1." }]);
-    expect(notes.get("diagram:flow")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked diagram flow." }]);
-    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify", "approach"]);
+    expect(notes.get("diagram:flow")).toEqual([{ agent: "a2", criterion: "design", score: 6, note: "Checked diagram flow." }]);
+    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify", "design"]);
     expect(done.agents[0]!.result!.runs).toEqual([
       { evidence: "t", result: "pass", output: "Ran t.", media: [], script: [] },
       { evidence: "e2", result: "pass", output: "Ran e2.", media: [], script: [] },

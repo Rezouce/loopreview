@@ -62,6 +62,7 @@ export function resultSchema(criteria: CriterionId[]) {
         reach: { type: "string", enum: REACHES },
         title: { type: "string" },
         detail: { type: "string" },
+        how_you_know: { type: "string" },
         fix: { type: "string" },
         ...locations,
       }),
@@ -184,6 +185,7 @@ export function renderRemarks(remarks: Remark[]): string {
         `- ${remarkLine(r)}`,
         `  ${r.blocking ? "It blocks the change: the owner must fix it now." : "It is minor: the owner fixes it now or leaves the code as is."}`,
         ...(r.detail ? [`  The remark: ${cut(r.detail, DETAIL_MAX)}`] : []),
+        ...(r.howYouKnow ? [`  How its reviewer knew: ${cut(r.howYouKnow, DETAIL_MAX)}`] : []),
         ...extracts("Its code, as stored when it was raised", r.locations),
         `  Where it stands: ${STATE_LABEL[r.state]}: ${WHERE_IT_STANDS[r.state] ?? ""}.`,
         ...(objection?.text ? [`  What a reviewer said last:${block(cut(objection.text, DETAIL_MAX))}`] : []),
@@ -308,7 +310,7 @@ function acceptedSection(accepted: Remark[]): string {
   return section("Remarks closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderAccepted(accepted)}`);
 }
 
-const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can state; prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
+const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can show: what you ran and saw, or the code that shows it. Prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
 
 function tasksSection(mine: Remark[]): string {
   if (!mine.length) return section("Your task", HUNT);
@@ -331,9 +333,10 @@ function criteriaSection(crits: Criterion[], others: CriterionId[]): string {
 export const SUMMARY_MAX = 400;
 export const NOTE_MAX = 240;
 const TITLE_WORDS = 8;
-/** A finding's fix and detail, read beside its code on its page. */
+/** A finding's detail, how its reviewer knows and its fix, read beside its code on its page. */
 export const FIX_MAX = 200;
-export const FINDING_DETAIL_MAX = 300;
+export const FINDING_DETAIL_MAX = 200;
+export const HOW_YOU_KNOW_MAX = 200;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
 export const SENTENCE_WORDS = 25;
 
@@ -369,9 +372,9 @@ const WRITING = section(
 - Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
 - Say what goes wrong for the user, not how the code is built: "An empty comment is saved" rather than "validate() skips the empty-string branch".
 - No file name, no id (of a finding or an item such as evidence:e2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
-- Not what you read or ran, unless it is why the score is below 10 ("the command fails when replayed").
+- In a summary or a note, not what you read or ran, unless it is why the score is below 10 ("the command fails when replayed"). A finding says it in \`how_you_know\`.
 
-lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}.`,
+lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}, a \`how_you_know\` of ${HOW_YOU_KNOW_MAX}.`,
 );
 
 /** What the agent is asked to judge of the owner's manifest. */
@@ -400,7 +403,7 @@ function returnSection(crits: Criterion[], context: string, mine: Remark[], lang
   return section(
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): one or two sentences on the whole change: what keeps it from 10, or that there is nothing to say. Not what you read or ran.
-- \`findings\`: each problem you found, one entry each. \`criterion\`, \`harm\` and \`reach\`, as above. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. \`locations\`: the code the finding is about, as ranges of lines, each one a place the reader needs; give no code: lr reads it with git and shows it next to the finding. Each has \`path\` (from the root of the repository), \`line_start\` and \`line_end\` (both required, from 1), \`side\` (\`head\` for the code as it is now, \`base\` for the code before the change, such as lines it removed), \`role\` (\`problem\`: where the defect is; \`context\`: code needed to understand it, such as a caller the change breaks; \`change\`: a place outside the diff that must change too) and \`note\` (one sentence on why this place is shown). A missing test points at the code it should cover. Point outside the diff only when the change makes that code wrong, or when that code must change because of it: a problem that was there before the branch is no finding. An empty list when you found nothing.
+- \`findings\`: each problem you found, one entry each. \`criterion\`, \`harm\` and \`reach\`, as above. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong, for whom and in which case, in one or two sentences. \`how_you_know\`: how you know it, in one or two sentences: what you ran and what it showed (the command in backticks), or what the code shows, pointed at by a \`context\` location; the owner checks the finding from it without searching again. \`fix\`: what to do instead, in one sentence. Each of these answers its own question: do not repeat in one what another says, nor what the locations show. \`locations\`: the code the finding is about, as ranges of lines, each one a place the reader needs; give no code: lr reads it with git and shows it next to the finding. Each has \`path\` (from the root of the repository), \`line_start\` and \`line_end\` (both required, from 1), \`side\` (\`head\` for the code as it is now, \`base\` for the code before the change, such as lines it removed), \`role\` (\`problem\`: where the defect is; \`context\`: code needed to understand it, such as a caller the change breaks; \`change\`: a place outside the diff that must change too) and \`note\` (one sentence on why this place is shown). A missing test points at the code it should cover. Point outside the diff only when the change makes that code wrong, or when that code must change because of it: a problem that was there before the branch is no finding. An empty list when you found nothing.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdictsAsk(mine)}
 - \`runs\` and \`unconfirmed\`: empty lists.
@@ -741,6 +744,10 @@ export function resultIssues(
       if (fix) out.push(`the fix of the ${c} finding "${f.title}" ${fix}`);
       const detail = unplain(f.detail, FINDING_DETAIL_MAX);
       if (detail) out.push(`the detail of the ${c} finding "${f.title}" ${detail}`);
+      // Without it, the owner takes the finding on trust or searches again.
+      if (!(f.howYouKnow ?? "").trim()) out.push(`the ${c} finding "${f.title}" does not say how you know: say what you ran and what it showed, or what the code shows`);
+      const how = unplain(f.howYouKnow ?? "", HOW_YOU_KNOW_MAX);
+      if (how) out.push(`how you know the ${c} finding "${f.title}" ${how}`);
     }
     for (const { v, remark } of judged) {
       const why = unplain(v.note, NOTE_MAX);
@@ -835,7 +842,7 @@ export function parseResult(
         !str(f.title) && "it has no title",
         ...locationIssues,
       ].filter((w): w is string => !!w);
-    return { criterion, harm, reach, score: scoreOf(harm, reach), title: str(f.title), detail: str(f.detail), fix: str(f.fix), locations };
+    return { criterion, harm, reach, score: scoreOf(harm, reach), title: str(f.title), detail: str(f.detail), howYouKnow: str(f.how_you_know), fix: str(f.fix), locations };
   };
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const read = readFinding(x);

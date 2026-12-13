@@ -103,8 +103,7 @@ The owner's answers to the remarks are not part of the manifest: lr respond reco
 help respond). A new lr analyze replaces the analysis and keeps the remarks and responses.
 
 Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
-"Verify"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
-alone; files to every agent.
+"Verify"; the decisions also to "Design", and the diagrams to it alone; files to every agent.
 
 Fields:
   language        the language the user writes in (French, English…): the manifest's sentences

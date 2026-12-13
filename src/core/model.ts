@@ -116,30 +116,18 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Code that will lead its next maintainer into a bug misleads the maintainer: two copies of one rule (a change to one will miss the other), a detached or false comment, an unsafe cast hiding missing validation, a name that says the opposite of what the code does. A comment the code could do without, a name to sharpen, a blank line: polish.`,
   },
   {
-    id: "architecture",
-    name: "Architecture",
+    id: "design",
+    name: "Design",
     judges: ["decision", "diagram", "file"],
     blocks: FOR_MAINTAINERS,
-    question: "Does the code sit in the right place, with dependencies in the right direction?",
-    guide: `Judge where the change puts things, and what depends on what.
+    question: "Is this the simplest design that fits how the project is built?",
+    guide: `Judge how the change is built: where it puts things, what depends on what, and whether less would do.
 - Learn how the project is organised before judging: its folders, the modules around the change, its design docs and decision records, the manifest's diagrams.
-- Each new piece of code sits in the module whose job it is. A module does not take on a second job.
-- Dependencies follow the project's layers: the core does not import the interface, a library does not import the app. No cycle appears between modules.
-- Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not.
-- A module exposes what its callers need, not its internals.
-- A dependency in the wrong direction, or a second pattern for a concern the project already handles, misleads the maintainer: the next change follows the wrong one. A helper in the wrong module slows them. Say where the code should go.`,
-  },
-  {
-    id: "approach",
-    name: "Best approach",
-    judges: ["decision", "diagram", "file"],
-    blocks: FOR_MAINTAINERS,
-    question: "Could a simpler way reach the same result?",
-    guide: `Ask whether a simpler or more robust way reaches the same result.
-- Search the project and its dependencies for a helper, a library or a pattern that already does the job. A new dependency must earn its place: could the project's code or an existing dependency do the job?
-- Count the moving parts: each one the change adds must be needed.
-- Could less reach the same result: fewer lines, fewer parts, something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
-- A clearly better way that removes a whole moving part or a class of bugs: name it and what it gains. The part it removes slows the maintainer, or misleads them when it copies a rule that can drift from the original. A shorter way to write the same thing: polish.`,
+- The simplest design that does the job wins. Each moving part the change adds (a module, a layer, an abstraction, an option, a dependency) is needed now: no interface with a single implementation, no wrapper that only forwards, no setting for a single value. Could fewer parts or fewer lines reach the same result, or something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
+- Search the project and its dependencies for a helper, a library or a pattern that already does the job. Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not. A new dependency must earn its place.
+- Each new piece of code sits in the module whose job it is, and a module does not take on a second job. Split a module when a second job appears, not ahead of it.
+- Dependencies follow the project's layers: the core does not import the interface, a library does not import the app. No cycle appears between modules. A module exposes what its callers need, not its internals.
+- A dependency in the wrong direction, a second pattern for a concern the project already handles, or a copy of a rule that can drift from the original misleads the maintainer: the next change follows the wrong one. A part the change does not need, or a helper in the wrong module, slows them: name what to remove, or where the code should go, and what it gains. A shorter way to write the same thing: polish.`,
   },
   {
     id: "bugs",
@@ -175,13 +163,14 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     name: "Tested",
     judges: ["file"],
     blocks: AT_ANY_REACH,
-    question: "Would a test fail if someone broke this change?",
-    guide: `Judge the tests, not the code: would they catch this change breaking? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
+    question: "Would a test fail if someone broke this change, with no test it does not need?",
+    guide: `Judge the tests, not the code: would they catch this change breaking, and does each one earn its place? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
 - List what the change makes the code do: each behaviour, option, default, output and error message, and each state it handles (a second run, what an earlier command left behind, a failure half-way). Find the tests of each by reading: search the test files for the functions, commands and messages it touches. A behaviour no test reaches is a finding without a mutation.
 - Prove the rest by mutation, on the code the change adds or modifies only: at most 5 mutations, the riskiest of each behaviour first, on as many behaviours as you can (invert a condition, move a boundary, remove a call, return early). Write them all at once, each behind its own switch (\`process.env.MUTANT === "3" ? mutated : original\`, or the same in the project's language). Then, in one command and all at the same time, run for each mutant the tests you found for its line: their files, and each test by its own title, never by the name of the group it is in (\`vitest run <file> -t\`, \`pytest <file> -k\`, \`go test <package> -run\`, \`phpunit <file> --filter\`…), and each set of those tests once with no mutant, on its own: they must pass, or a failure proves nothing, and a run where no test ran proves nothing either. A mutant is caught only by a test that fails on what it checks, not on its setup. When the tests share something (a database, a fixed port, a file), run the mutants one after another instead. Undo every mutation before you finish.
 - A mutation the tests you ran do not catch is a finding: say what you changed, the tests you ran on it, and the test that would catch it. When the owner disputes it by naming a test that catches it, run that test on the mutation.
 - Each behaviour is tested at the right level: logic in unit tests, the wiring between modules in integration tests, a user flow end to end when the project has such tests. A flow tested only through mocks of the project's own modules counts as untested.
 - New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run that test alone.
+- Look for tests the change should not have: one that checks what another test already checks, at the same level or another; one tied to how the code works rather than what it does (internal calls, private state, a broad snapshot), which fails on a refactor that keeps the behaviour and catches no bug. Show the test that already checks it as a \`context\` location, or say what the test should check instead. A redundant test slows the maintainer; one that fails on a correct refactor misleads them.
 - Rate a finding by the bug it would let through: what the surviving mutation does, and who meets it. A mutation in logic that decides what users see or keep (a score, a placement, a refusal), on its main path or its error path, breaks it for normal users. A wrong message or display detail misleads. An edge case only an input outside what the code accepts reaches is rare; a documented option or the error path of a call that can fail is normal. A missing test points at the code it should cover.`,
   },
   {
@@ -341,6 +330,8 @@ export interface Finding {
   title: string;
   /** What goes wrong, in which case. */
   detail: string;
+  /** How the reviewer knows: what it ran and saw, or what the code shows. */
+  howYouKnow: string;
   /** What to do instead, in a sentence or two. */
   fix: string;
   /** The code it is about: none for a problem with no code to show. */
@@ -728,6 +719,8 @@ export interface Remark {
   blocking: boolean;
   title: string;
   detail: string;
+  /** How its reviewer knows: empty on verify's remarks, whose item shows it. */
+  howYouKnow: string;
   fix: string;
   /** Its code, as it was when raised. */
   locations: Extract[];

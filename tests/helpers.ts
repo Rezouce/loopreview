@@ -88,7 +88,7 @@ export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerd
   const low = (c: string) => (c === "bugs" && bugs) || verdicts.some((v) => v.criterion === c && ["not_fixed", "disagree", "holds"].includes(v.verdict));
   return {
     summary: criteria.map((c) => ({ criterion: c, ...(c === "verify" ? { score: low(c) ? 2 : 10 } : {}), summary: low(c) ? `Summary of ${c}.` : "" })),
-    findings: bugs ? [{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
+    findings: bugs ? [{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Wrong factor", detail: "Doubles.", how_you_know: "The factor is 2.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
     // A human proof is a check, shown or missing: shown here, as every run passes and prints what it did.
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) =>
       item!.startsWith("proof:") ? { item: item!, criterion: criterion!, score: 10, note: "" } : { item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` },

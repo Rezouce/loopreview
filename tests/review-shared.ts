@@ -59,6 +59,7 @@ export const securityResult = (prompt: string) => ({
       reach: "normal",
       title: "The input runs as code",
       detail: "Whatever the user passes is evaluated.",
+      how_you_know: "The input reaches `eval` unchanged.",
       fix: "Parse the number instead.",
       locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The evaluation of the input." }],
     },

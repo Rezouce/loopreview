@@ -69,7 +69,7 @@ describe("lr", () => {
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
-    const linesWithoutFile = { criterion: "bugs", harm: "breaks", reach: "normal", title: "Lines without a file", detail: "It is lost.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
+    const linesWithoutFile = { criterion: "bugs", harm: "breaks", reach: "normal", title: "Lines without a file", detail: "It is lost.", how_you_know: "Read in the code.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
     writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [linesWithoutFile], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
@@ -81,7 +81,7 @@ describe("lr", () => {
     writeFileSync(resultFile, JSON.stringify({ ...silent, summary: silent.summary.map((s) => ({ ...s, summary: "" })) }));
     expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary is empty, though bugs is below 10: say what keeps it from 10\n");
     // A bugs finding that is polish does not block: it is minor.
-    const nit = { criterion: "bugs", harm: "polish", reach: "normal", title: "Name to sharpen", detail: "Vague.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
+    const nit = { criterion: "bugs", harm: "polish", reach: "normal", title: "Name to sharpen", detail: "Vague.", how_you_know: "Read in the code.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
     const withNit = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...withNit, findings: [...withNit.findings, nit] }));
     expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in. 1 pass is still at work on evaluation #1.");
@@ -95,7 +95,7 @@ describe("lr", () => {
     let out = "";
     // A security finding blocks, even on a rare case: every security finding does.
     const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
-    const hole = { criterion: "security", harm: "breaks", reach: "rare", title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
+    const hole = { criterion: "security", harm: "breaks", reach: "rare", title: "Input reaches the shell", detail: "Unquoted.", how_you_know: "Read in the code.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
     repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", summary: "One hole." }], findings: [hole] }));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);

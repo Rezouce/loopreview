@@ -18,7 +18,7 @@ _Avoid_: review, round
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
 items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
-default LoopReview's ten: code quality, architecture, best approach, no new bugs, no regressions,
+default LoopReview's nine: code quality, design, no new bugs, no regressions,
 tested, security, performance, UX and accessibility, docs in sync. An evaluation keeps the criteria it was analysed or reviewed with.
 Not an acceptance criterion: a criterion judges how the change is made, an acceptance criterion
 says what the change must do.
@@ -128,7 +128,7 @@ rule.
 
 **Finding**:
 A concrete problem a reviewer reports in a pass, with its criterion, its harm and reach, a short title, its
-detail, the fix and its locations. Each finding becomes a remark.
+detail, how its reviewer knows, the fix and its locations. Each finding becomes a remark.
 _Avoid_: issue, comment
 
 **Location**:

@@ -85,17 +85,16 @@ What a reviewer can evaluate, by default:
 | Criterion            | The question the agent answers                                                          |
 | -------------------- | --------------------------------------------------------------------------------------- |
 | Code quality         | Is the changed code easy to read and in line with the project's conventions?            |
-| Architecture         | Does the code sit in the right place, with dependencies in the right direction?         |
-| Best approach        | Could a simpler way reach the same result?                                              |
+| Design               | Is this the simplest design that fits how the project is built?                         |
 | No new bugs          | Does the new code misbehave for some input or failure?                                  |
 | No regressions       | Does the change break something that used to work, inside or outside the repository?   |
-| Tested               | Would a test fail if someone broke this change?                                         |
+| Tested               | Would a test fail if someone broke this change, with no test it does not need?          |
 | Security             | Does the change open a security, privacy or supply-chain risk?                          |
 | Performance          | Does the change stay fast and light at realistic sizes?                                 |
 | UX and accessibility | Can every user understand and use what the change shows them, errors included?          |
 | Docs in sync         | Do the docs still describe what the code does?                                          |
 
-Pick only the criteria a change needs (a one-line fix rarely needs "Best approach"), and give
+Pick only the criteria a change needs (a one-line fix rarely needs "Design"), and give
 them to as many agents as you like, each with its runner, model and reasoning level: one agent
 per criterion looks deeper, one agent for all costs less. Agents do not only read: they run the
 tests and try edge cases in their own checkout.
@@ -139,7 +138,7 @@ in `reach` (`all` lists every one; `blocks: none`, no finding blocks); the other
 owner fixes them now or keeps the code as is. Without them, what breaks or misleads normal users blocks. lr derives each
 finding's score from its two facts, from 3 (breaks for normal users) to 9 (polish), and each
 criterion's score from its worst open finding. LoopReview's own rules: every security finding
-blocks; on code quality, architecture, docs and best approach, what breaks or misleads users or
+blocks; on code quality, design and docs, what breaks or misleads users or
 the maintainer; on bugs, regressions and tests, what breaks or misleads anyone, rare cases too; on
 performance, what breaks or slows users; on UX, what breaks or misleads users. Each guide says how its harms and reaches read. `order` sorts the criteria
 (by name otherwise). Each evaluation keeps the criteria it
@@ -269,8 +268,8 @@ lr help manifest                             # the format, with an example
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
 scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
-evidence go to "Verify"; the decisions also to "Architecture" and "Best approach", and the
-diagrams to them alone; the documents to all.
+evidence go to "Verify"; the decisions also to "Design", and the diagrams to it
+alone; the documents to all.
 
 Without a manifest, `lr review` still runs a reviewer, which judges the changes against the base
 alone.
