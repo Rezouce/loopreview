@@ -500,7 +500,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
       : agent.readOnly
       ? section(
           "The evidence",
-          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run. Mark ✗ each such evidence item and each criterion, invariant or coverage it proves: lr takes them as ✓ only from a run that passed. Judge the decisions from the code. Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
+          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run. Mark ✗ each such evidence item, each criterion or invariant that only such items prove, and so the coverage: lr takes them as ✓ only from a run that passed. Judge the decisions from the code. Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
         )
       : section(
       "How to run the evidence",

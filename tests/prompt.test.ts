@@ -575,11 +575,17 @@ describe("resultIssues", () => {
     // A pass that runs nothing of the code gets no script to run, and says why each proof is missing.
     const readOnly = buildPrompt(spec, { ...agent, readOnly: true }, [], [], { filesDir: "/f" });
     expect(readOnly).not.toContain("## The scripts of an earlier pass");
-    expect(readOnly).toContain("Mark ✗ each such evidence item and each criterion, invariant or coverage it proves: lr takes them as ✓ only from a run that passed.");
+    expect(readOnly).toContain("Mark ✗ each such evidence item, each criterion or invariant that only such items prove, and so the coverage: lr takes them as ✓ only from a run that passed.");
     expect(readOnly).toContain("Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run");
     // Nor does evidence that already passed on this commit: it is not run again.
     const carried = { evidence: "s", result: "pass" as const, output: "The worst first.", media: ["a1-run-1-list.png"], script: [] };
     expect(buildPrompt(spec, { ...agent, carried: [carried] }, [], [], { filesDir: "/f" })).not.toContain("## The scripts of an earlier pass");
+    // A read-only pass with evidence that already passed: what that evidence proves stays verify's to check as ✓.
+    const two = stored({ evidence: [...m.evidence, { id: "w", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] }] });
+    const both = buildPrompt({ ...spec, manifest: two }, { ...agent, readOnly: true, carried: [carried] }, [], [], { filesDir: "/f" });
+    expect(both).toContain("Judge the items they prove with these runs.");
+    expect(both).toContain("Record each evidence item left as `not_run`");
+    expect(both).toContain("each criterion or invariant that only such items prove");
   });
 
   it("reads verify's runs by the evidence's id, its own only", () => {
