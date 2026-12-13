@@ -241,9 +241,9 @@ describe("a reviewer's pass", () => {
   });
 
   it("of verify raises no item the user accepted unproved while it says the same, and raises it again once it says something else", () => {
-    const verify = (id: string, definition: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
+    const verify = (id: string, definition: string, verdicts: Omit<ResponseVerdict, "note">[] = [], score = 0) => {
       const a = pass(id, ["verify"], A, [], verdicts);
-      return { ...a, result: { ...a.result!, context: [{ item: "acceptance_criterion:c1", criterion: "verify", score: 0, note: "Its evidence cannot run.", definition }] } };
+      return { ...a, result: { ...a.result!, context: [{ item: "acceptance_criterion:c1", criterion: "verify", score, note: "Its evidence cannot run.", definition }] } };
     };
     const disagree = [{ remark: 1, criterion: "verify", verdict: "disagree" as const }];
     // Verify refuses a dispute on an item it cannot prove; the user takes it unproved: it stays ✗ and opens nothing.
@@ -254,6 +254,10 @@ describe("a reviewer's pass", () => {
     const changed = replay(verify("c5", "old"), disputed(1), verify("c6", "old", disagree), ruling(1, true), verify("c7", "new"));
     expect(changed.map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
     expect(userAcceptedItems(changed).size).toBe(0);
+    // Fixed, then back to what it said when the user accepted it: a ✗ is a remark, the acceptance ended.
+    const holds = [{ remark: 2, criterion: "verify", verdict: "fixed" as const }];
+    const back = replay(verify("c11", "old"), disputed(1), verify("c12", "old", disagree), ruling(1, true), verify("c13", "new"), fixed(2), verify("c14", "new", holds, 10), verify("c15", "old"));
+    expect(back.map((r) => r.state)).toEqual(["dispute_accepted", "verified", "new"]);
     // The user refuses the dispute: the remark stays for the owner to fix, and nothing is accepted.
     const refused = replay(verify("c8", "old"), disputed(1), verify("c9", "old", disagree), ruling(1, false), verify("c10", "old"));
     expect(refused.map((r) => r.state)).toEqual(["dispute_refused"]);

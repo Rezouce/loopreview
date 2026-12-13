@@ -134,6 +134,8 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     const r: Remark = { number: remarks.length + 1, ...x, blocking, agent: a.id, state: "new", ruling: null, history: [] };
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
+    // A new remark on an item ends the user's acceptance of it, as userAcceptedItems reads it.
+    if (r.item) userAccepted.delete(r.item);
     trackVerifyItem(r);
   };
   const applyPass = (a: Agent, at: string) => {
