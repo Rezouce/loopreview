@@ -369,6 +369,9 @@ describe("resultIssues", () => {
     // A sentence does not end inside a command: its period does not split it.
     const dotted = 'Ran `vitest -t "adds the tax. once for ' + "word ".repeat(22) + 'end"` and saw the total.';
     expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: dotted }] }, ["bugs"])).toEqual([]);
+    // A stray backtick leaves the sentences before it apart.
+    const stray = "One short sentence. " .repeat(8) + "It ends with a stray ` mark.";
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: stray }] }, ["bugs"])).toEqual([]);
     // A sentence too long is quoted as the reviewer wrote it, its commands included.
     const long = "Ran `a.b` then `c.d` " + "word ".repeat(24) + "end.";
     expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: long }] }, ["bugs"])).toEqual([

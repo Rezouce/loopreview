@@ -701,7 +701,9 @@ const counts = (keys: string[]) => {
 export function unplain(text: string, max: number): string {
   if (text.length > max) return `is longer than ${max} characters`;
   // Sentences end outside backticks, and a command in them reads as one word: a reviewer cannot split it.
-  const sentences = text.split(/(?<=[.!?])\s+(?=(?:[^`]*`[^`]*`)*[^`]*$)/);
+  const codes: string[] = [];
+  const masked = text.replace(/`[^`]*`/g, (code) => `\0${codes.push(code) - 1}\0`);
+  const sentences = masked.split(/(?<=[.!?])\s+/).map((s) => s.replace(/\0(\d+)\0/g, (_, i: string) => codes[Number(i)]!));
   const long = sentences.find((s) => withoutCode(s).split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
   if (long) return `has a sentence of more than ${SENTENCE_WORDS} words ("${long.split(/\s+/).slice(0, 6).join(" ")} …"): split it`;
   return unclearIn(text, false);
