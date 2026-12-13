@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Turn a plain request into LoopReview calls on a branch or a pull request. Five tools, one pass each - analyze (the manifest), verify (does the change do what was asked), review (one reviewer on chosen criteria), impact (how much care the change needs), split (cut a branch into pull requests). Chain them as asked ("analyse la PR 12", "analyse puis vérifie", "aligne ma branche" = analyze then verify until no remark is open, "review les tests jusqu'à plus de fix"). Loop only on a condition the request gives, answering each open remark between passes; stop and ask on a refused dispute. On a pull request not the user's, one pass each and no code change. For split, wait for approval of the plan. Use it when the user asks for a review, an analysis or to align in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche", "aligne ma branche"), for a LoopReview (or lr) evaluation, or to get a branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Turn a plain request into LoopReview calls on a branch or a pull request. Five tools, one pass each - analyze (the manifest), verify (does the change do what was asked), review (one reviewer on chosen criteria), impact (how much care the change needs), split (cut a branch into PRs). Chain them as asked ("analyse la PR 12", "analyse puis vérifie", "aligne ma branche" = analyze, impact, then verify until no remark is open, "review les tests jusqu'à plus de fix"). Loop only on a condition the request gives, answering each open remark between passes; stop and ask on a refused dispute. On a pull request not the user's, one pass each and no code change. For split, wait for approval of the plan. Use it when the user asks for a review, an analysis or to align in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche", "aligne ma branche"), for a LoopReview (or lr) evaluation, or to get a branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: turn a request into calls
@@ -45,7 +45,7 @@ Before any call, settle four things from the request.
 |---|---|
 | "analyse la PR 12", "analyse ma branche" | analyze, once |
 | "analyse puis vérifie la PR 12" | analyze, then verify, once each |
-| "aligne ma branche", "align", "align la PR 12" | analyze, then verify in a loop until a pass leaves no verify remark open, answering verify's remarks between passes |
+| "aligne ma branche", "align", "align la PR 12" | analyze, impact, then verify in a loop until a pass leaves no verify remark open, answering verify's remarks between passes |
 | "fais une review de test jusqu'à ce qu'il n'y ait plus de fix remontées" | review on Tested in a loop until it has no remark to fix, answering its remarks between passes |
 | "review les performances sur la PR 12" | review on Performance, once |
 | "review les tests et les bugs jusqu'à 9" | two reviewers, each in its own loop until each of its criteria scores 9 or more |
