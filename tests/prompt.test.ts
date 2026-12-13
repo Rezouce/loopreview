@@ -363,6 +363,9 @@ describe("resultIssues", () => {
     const finding = { criterion: "bugs", harm: "misleads" as const, reach: "normal" as const, score: 5, title: "Double counted total", detail: "The total adds the tax twice.", howYouKnow: "Two tests show the tax counted twice.", fix: "Add it once.", locations: [at("src/a.ts", 1)] };
     const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], findings: [finding], context: [], verdicts: [] };
     expect(resultIssues(ok, ["bugs"])).toEqual([]);
+    // A command in backticks counts as one word: a reviewer cannot split it.
+    const command = "Ran `npx vitest run tests/total.test.ts -t \"adds the tax once when the cart holds two items of the same product\"` and it failed on the total.";
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: command }] }, ["bugs"])).toEqual([]);
     const bad = {
       ...ok,
       summary: [{ criterion: "bugs", score: 5, summary: "Same as 3.a1.2." }],

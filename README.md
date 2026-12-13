@@ -106,9 +106,9 @@ are 5 criteria. LoopReview takes the first folder that exists:
 
 1. `.loopreview/criteria/` committed on the evaluation's base branch, for the whole team;
 2. `~/.loopreview/criteria/`, yours, for all your projects;
-3. else its own ten, above.
+3. else its own nine, above.
 
-`lr criteria init` writes the ten into `~/.loopreview/criteria/` (`--local`: into the
+`lr criteria init` writes the nine into `~/.loopreview/criteria/` (`--local`: into the
 repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
 write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
 Use `lr analyze --worktree-criteria` or `lr review --worktree-criteria` when you want to try policy changes from a trusted local checkout.
@@ -309,7 +309,7 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   closed; in each card, lowest score first. Each row opens the remark's page. The page opens on
   this tab once a review has run.
 - **The page of a remark**, `findings/<n>.html` next to `index.html`: its number, score,
-  criterion, title and state, the problem and the fix, and the code it is about: each location
+  criterion, title and state, the problem, how its reviewer knows and the fix, and the code it is about: each location
   with its role (the problem, context, or a place to change), its note and its lines, those the
   change adds or removes marked, long ones folded. Then its history: who changed its state, on
   which commit, with the owner's answers and the code they point at, the reviewers' verdicts

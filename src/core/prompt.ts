@@ -700,7 +700,8 @@ const counts = (keys: string[]) => {
 /** Why a text a reviewer or an agent writes for the page would lose its reader, or "". */
 export function unplain(text: string, max: number): string {
   if (text.length > max) return `is longer than ${max} characters`;
-  const long = text.split(/(?<=[.!?])\s+/).find((s) => s.split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
+  // A command in backticks reads as one word: a reviewer cannot split it.
+  const long = text.replace(/`[^`]*`/g, "x").split(/(?<=[.!?])\s+/).find((s) => s.split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
   if (long) return `has a sentence of more than ${SENTENCE_WORDS} words ("${long.split(/\s+/).slice(0, 6).join(" ")} …"): split it`;
   return unclearIn(text, false);
 }
