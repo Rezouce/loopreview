@@ -520,6 +520,11 @@ describe("resultIssues", () => {
     const twice = buildPrompt(spec, agent(["verify"]), [], [byUser, again], { filesDir: "/f" });
     expect(twice).toContain("- acceptance_criterion:sorted: The list is sorted. The failure it was about: Its new test cannot run here.");
     expect(twice).not.toContain("Its test cannot run here.");
+    // Verify agreed once, then the item failed again and the user took it: one instruction for it, the user's.
+    const agreedFirst = { ...byVerify, item: "acceptance_criterion:sorted", number: 6 };
+    const mixed = buildPrompt(spec, agent(["verify"]), [], [agreedFirst, { ...byUser, number: 7 }], { filesDir: "/f" });
+    expect(mixed).not.toContain("The owner disputed these, and verify agreed");
+    expect(mixed).toContain("The user accepted these as they are");
     // With an open remark to judge, verify is told an item it cannot prove stays ✗: only the user takes it unproved.
     const open = remark({ number: 3, criterion: "verify", item: "invariant:i1", title: "Still fast", locations: [] }, "disputed", "We cannot run the benchmark here.");
     const judging = buildPrompt(spec, agent(["verify"], [3]), [], [open], { filesDir: "/f" });

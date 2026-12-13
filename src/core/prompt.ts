@@ -32,7 +32,7 @@ import {
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, isUserAccepted, remarkLine, remarkWhere, userAcceptedItems, verdictsFor } from "./remarks.ts";
+import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, isUserAccepted, latestOnItems, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
 import { proofOf, scoreOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -321,14 +321,16 @@ function acceptedSection(accepted: Remark[]): string {
 }
 
 /**
- * Verify's disputes accepted, each with its item and the failure it was about: those verify agreed
- * with hold (✓), unless the item fails anew; those the user accepted, while no later remark ends it,
- * are taken as they are. Each with what verify said last of its failure.
+ * Verify's items whose latest remark is a dispute accepted, each with the failure it was about:
+ * those verify agreed with hold (✓), unless the item fails anew; those the user accepted are taken
+ * as they are. Each with what verify said last of its failure. An item whose latest remark is open
+ * is judged through that remark.
  */
-function verifyAcceptedSection(accepted: Remark[], inForce: ReadonlyMap<string, Remark>): string {
+function verifyAcceptedSection(remarks: Remark[]): string {
   const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.detail}`;
+  const accepted = [...latestOnItems(remarks).values()].filter((r) => r.state === "dispute_accepted");
   const byVerify = accepted.filter((r) => !isUserAccepted(r));
-  const byUser = accepted.filter((r) => inForce.get(r.item!) === r);
+  const byUser = accepted.filter(isUserAccepted);
   if (!byVerify.length && !byUser.length) return "";
   return section(
     "Remarks closed for good",
@@ -472,7 +474,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     intentSection(spec),
     manifestSection(m, filesDir),
     openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}\n${UNPROVED}\n${CLOSING}`),
-    verifyAcceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted"), userAcceptedItems(remarks)),
+    verifyAcceptedSection(remarks),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
     carried.length
       ? section(
