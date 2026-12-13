@@ -1,42 +1,28 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { MAX_SCORE, VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isCheckOk, isOpen, type Agent, type BlockRule, type Harm, type Reach, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
+import { MAX_SCORE, VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isCheckOk, isOpen, type Agent, type BlockRule, type Harm, type Reach, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 /** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's rule. */
 export const GOOD_SCORE = 8;
 
-export interface CriterionScore {
-  criterion: CriterionId;
-  score: number;
-}
-
-export interface Note extends CriterionScore {
+/** Verify's check of a manifest item in one pass: its score (10 for ✓, 0 for ✗) and what it said. */
+export interface Note {
   agent: string;
+  score: number;
   note: string;
 }
 
 const done = (a: Agent) => a.status === "done" && a.result;
 
-/** What the agents that handed in said on their own criteria, grouped by what it is about. */
-function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: (r: AgentResult) => T[], key: (x: T) => string, row: (a: Agent, x: T) => R): Map<string, R[]> {
-  const res = new Map<string, R[]>();
-  for (const a of e.agents) {
-    if (!done(a)) continue;
-    for (const x of entries(a.result!)) {
-      if (!a.criteria.includes(x.criterion)) continue;
-      const k = key(x);
-      res.set(k, [...(res.get(k) ?? []), row(a, x)]);
-    }
-  }
+/** Verify's checks of each manifest item (`decision:<id>`…), from the verify passes that handed in. */
+export function contextNotes(e: Evaluation): Map<string, Note[]> {
+  const res = new Map<string, Note[]>();
+  for (const a of e.agents)
+    if (done(a) && a.criteria.includes(VERIFY))
+      for (const c of a.result!.context ?? []) res.set(c.item, [...(res.get(c.item) ?? []), { agent: a.id, score: c.score, note: c.note }]);
   return res;
 }
-
-const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
-
-/** Verify's checks of each manifest item (`decision:<id>`…), by pass. */
-export const contextNotes = (e: Evaluation): Map<string, Note[]> =>
-  byKey(e, (r) => (r.context ?? []).map((c) => ({ ...c, criterion: VERIFY })), (c) => c.item, note);
 
 /** The lowest of the scores given to something, null when nobody scored it yet. */
 export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);

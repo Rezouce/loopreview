@@ -66,6 +66,9 @@ describe("the criteria", () => {
     for (const c of DEFAULT_CRITERIA.slice(0, 2)) writeFileSync(join(folder, `${c.id}.md`), renderCriterion(c).replace("name:", "judges: decision\nname:"));
     const [a, b] = DEFAULT_CRITERIA.slice(0, 2).map((c) => `${folder.replace(/\\/g, "/")}/${c.id}.md`);
     expect(() => loadCriteria(repo.dir, home)).toThrow(/Delete the judges line of .+, .+: an older lr criteria init wrote it/);
+    // A line of a guide that starts with judges: is the guide's, not a field.
+    for (const c of DEFAULT_CRITERIA.slice(0, 2)) writeFileSync(join(folder, `${c.id}.md`), `${renderCriterion(c)}\njudges: who reads it.\n`);
+    expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id).sort()).toEqual(["bugs", ...DEFAULT_CRITERIA.slice(0, 2).map((c) => c.id)].sort());
     try {
       loadCriteria(repo.dir, home);
     } catch (e) {

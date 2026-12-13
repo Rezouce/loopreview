@@ -740,22 +740,21 @@ export function resultIssues(
   return criteria.flatMap((c) => {
     const out: string[] = [];
     const checks = c === VERIFY;
-    /** Verify's checks: a reviewer's result has none to look at. */
-    const marks = checks ? (r.context ?? []) : [];
+    const verifyChecks = checks ? (r.context ?? []) : [];
     const summaries = r.summary.filter((s) => s.criterion === c).length;
     if (!summaries) out.push(`no summary for ${c}`);
     if (summaries > 1) out.push(`duplicate summaries for ${c}`);
     // A ✗ or a score below 10 says what fails: without it, the owner cannot fix it.
     if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary))
       out.push(checks ? `the ${c} summary is empty, though it is ✗: say what fails` : `the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
-    const mute = marks.filter((x) => !isCheckOk(x.score) && !x.note).map((x) => x.item);
+    const mute = verifyChecks.filter((x) => !isCheckOk(x.score) && !x.note).map((x) => x.item);
     if (mute.length) out.push(`${c} marks ✗ without a note saying what fails, for manifest items ${list(mute)}`);
     // What the page shows the user: plain, and short.
     for (const s of r.summary.filter((x) => x.criterion === c)) {
       const why = unplain(s.summary, SUMMARY_MAX);
       if (why) out.push(`the ${c} summary ${why}`);
     }
-    for (const x of marks) {
+    for (const x of verifyChecks) {
       const why = unplain(x.note, NOTE_MAX);
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
@@ -777,7 +776,7 @@ export function resultIssues(
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
       // A verify remark is its item ✗: kept open, its item cannot be ✓ in the same result; closed, it cannot be ✗.
       const item = checks && remark?.item;
-      const mark = item ? marks.find((x) => x.item === item) : undefined;
+      const mark = item ? verifyChecks.find((x) => x.item === item) : undefined;
       if (mark && KEEPS_OPEN.includes(v.verdict) && isCheckOk(mark.score))
         out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} is ✓: mark the item ✗ as the remark stands, or judge the remark fixed`);
       if (mark && !KEEPS_OPEN.includes(v.verdict) && !isCheckOk(mark.score))
@@ -806,12 +805,12 @@ export function resultIssues(
       const results = new Map<string, Pick<EvidenceRun, "result">>();
       for (const x of r.runs ?? []) results.set(x.evidence, x);
       const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
-      const oks = new Set((r.context ?? []).filter((x) => isCheckOk(x.score)).map((x) => x.item));
+      const oks = new Set(verifyChecks.filter((x) => isCheckOk(x.score)).map((x) => x.item));
       const unearned = unproven.filter(({ item }) => oks.has(item)).map(({ item }) => item);
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: mark ${unearned.length === 1 ? "it" : "them"} ✗`);
       if (unproven.length && oks.has("coverage:intent"))
         out.push(`coverage:intent is ✓ while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
-      const proofs = (r.context ?? []).filter((x) => isProofItem(x.item));
+      const proofs = verifyChecks.filter((x) => isProofItem(x.item));
       const runs = new Map((r.runs ?? []).map((x) => [x.evidence, x] as const));
       const leftSomethingToSee = (run: EvidenceRun | undefined) => run?.result === "pass" && (run.media.length > 0 || !!run.output);
       const unseen = proofs

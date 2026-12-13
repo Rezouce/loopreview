@@ -330,15 +330,15 @@ describe("an evaluation with a manifest", () => {
     expect(other).not.toContain("- `context`:");
     expect(verify).toContain("- `runs`: one entry per evidence item (t, e2):");
     expect(verify).not.toContain("requirements");
-    for (const item of ["decision:d1", "diagram:flow", "file:f1"]) expect(other).not.toContain(` → ${item}\n`);
+    for (const item of ["decision:d1", "diagram:flow", "file:f1"]) expect(other).not.toContain(`  - ${item}\n`);
     expect(other).toContain("- `runs` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
     // A ✗ is kept as the score at 0.
-    expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked evidence t." }]);
-    expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked coverage intent." }]);
-    expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked invariant i1." }]);
+    expect(notes.get("evidence:t")).toEqual([{ agent: "a1", score: 0, note: "Checked evidence t." }]);
+    expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", score: 0, note: "Checked coverage intent." }]);
+    expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", score: 0, note: "Checked invariant i1." }]);
     expect(notes.get("diagram:flow")).toBeUndefined();
-    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify"]);
+    expect(notes.get("decision:d1")!.map((n) => n.agent)).toEqual(["a1"]);
     expect(done.agents[0]!.result!.runs).toEqual([
       { evidence: "t", result: "pass", output: "Ran t.", media: [], script: [] },
       { evidence: "e2", result: "pass", output: "Ran e2.", media: [], script: [] },
