@@ -629,7 +629,6 @@ export type ContextKind = (typeof CONTEXT_KINDS)[number];
 /** Verify's check of a manifest item (a decision that holds, evidence that passes…), kept as a score at either end. */
 export interface ContextScore {
   item: string;
-  criterion: CriterionId;
   score: number;
   note: string;
   /** The item's title in the analysis the pass judged, kept for verify's remarks. */

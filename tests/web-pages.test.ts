@@ -118,7 +118,7 @@ describe("the Review tab", () => {
   it("counts verify's open remarks apart from the remarks to fix, as lr show does", () => {
     const e = evaluation([{ score: 4, title: "Bad" }], {
       agents: [
-        { id: "a0", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T08:00:00.000Z", result: { summary: [{ criterion: "verify", score: 0, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "verify", score: 0, note: "Missing." }] } },
+        { id: "a0", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T08:00:00.000Z", result: { summary: [{ criterion: "verify", score: 0, summary: "x" }], findings: [], context: [{ item: "coverage:intent", score: 0, note: "Missing." }] } },
         evaluation([{ score: 4, title: "Bad" }]).agents[0]!,
       ],
     } as never);
@@ -184,14 +184,14 @@ describe("the Analysis tab", () => {
     summary: [{ criterion: "verify", score: 0, summary: "An empty comment is saved." }],
     findings: [], verdicts: [],
     context: [
-      { item: "decision:order", criterion: "verify", score: 10, note: "" },
-      { item: "decision:db", criterion: "verify", score: 10, note: "" },
-      { item: "coverage:intent", criterion: "verify", score: 0, note: "Nothing checks a too long comment. Add a criterion." },
-      { item: "acceptance_criterion:post", criterion: "verify", score: 10, note: "" },
-      { item: "acceptance_criterion:empty", criterion: "verify", score: 0, note: "An empty comment is saved." },
-      { item: "invariant:anon", criterion: "verify", score: 10, note: "" },
-      { item: "evidence:page", criterion: "verify", score: 10, note: "" },
-      { item: "evidence:empty", criterion: "verify", score: 0, note: "The test fails: an empty comment is saved." },
+      { item: "decision:order", score: 10, note: "" },
+      { item: "decision:db", score: 10, note: "" },
+      { item: "coverage:intent", score: 0, note: "Nothing checks a too long comment. Add a criterion." },
+      { item: "acceptance_criterion:post", score: 10, note: "" },
+      { item: "acceptance_criterion:empty", score: 0, note: "An empty comment is saved." },
+      { item: "invariant:anon", score: 10, note: "" },
+      { item: "evidence:page", score: 10, note: "" },
+      { item: "evidence:empty", score: 0, note: "The test fails: an empty comment is saved." },
     ],
     runs: [
       { evidence: "page", result: "pass", output: "", media: ["a1-run-1-page.png"], script: [] },
@@ -295,7 +295,7 @@ describe("the Analysis tab", () => {
     expect(withRemark(judged, [remark, { ...remark, number: 2, state: "new", ruling: null }])).not.toContain(tag);
     // The coverage, a human proof and an evidence item say it too.
     const accepted = (item: string) => ({ ...remark, item });
-    const proofs = { ...judged, context: [...judged.context!, { item: "proof:empty", criterion: "verify", score: 0, note: "No video." }] };
+    const proofs = { ...judged, context: [...judged.context!, { item: "proof:empty", score: 0, note: "No video." }] };
     const all = withRemark(proofs, ["coverage:intent", "proof:empty", "evidence:empty"].map(accepted));
     expect(all).toMatch(new RegExp(`Criteria cover it</span><span class="sc[^>]*>✗</span>${tag}`));
     expect(all).toContain(`<span class="mut">No human proof</span>${tag}`);
@@ -307,8 +307,8 @@ describe("the Analysis tab", () => {
       ...judged,
       context: [
         ...judged.context!,
-        { item: "proof:post", criterion: "verify", score: 10, note: "" },
-        { item: "proof:empty", criterion: "verify", score: 0, note: "Record a video of sending an empty comment." },
+        { item: "proof:post", score: 10, note: "" },
+        { item: "proof:empty", score: 0, note: "Record a video of sending an empty comment." },
       ],
       runs: judged.runs!.map((r) => (r.evidence === "page" ? { ...r, script: ["a1-page-script/.lr-runs/page.spec.ts"] } : r)),
     };

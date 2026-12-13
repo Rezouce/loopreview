@@ -734,7 +734,7 @@ export function resultIssues(
   asked: Remark[] = [],
 ): string[] {
   const byNumber = new Map(asked.map((x) => [x.number, x] as const));
-  const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
+  const context = counts((r.context ?? []).map(({ item }) => item));
   const verdicts = counts((r.verdicts ?? []).map((v) => String(v.remark)));
   const items = manifest ? verifyItems(manifest) : [];
   return criteria.flatMap((c) => {
@@ -746,14 +746,14 @@ export function resultIssues(
     // A ✗ or a score below 10 says what fails: without it, the owner cannot fix it.
     if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary))
       out.push(checks ? `the ${c} summary is empty, though it is ✗: say what fails` : `the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
-    const mute = (r.context ?? []).filter((x) => x.criterion === c && !isCheckOk(x.score) && !x.note).map((x) => x.item);
+    const mute = (checks ? (r.context ?? []) : []).filter((x) => !isCheckOk(x.score) && !x.note).map((x) => x.item);
     if (mute.length) out.push(`${c} marks ✗ without a note saying what fails, for manifest items ${list(mute)}`);
     // What the page shows the user: plain, and short.
     for (const s of r.summary.filter((x) => x.criterion === c)) {
       const why = unplain(s.summary, SUMMARY_MAX);
       if (why) out.push(`the ${c} summary ${why}`);
     }
-    for (const x of (r.context ?? []).filter((x) => x.criterion === c)) {
+    for (const x of checks ? (r.context ?? []) : []) {
       const why = unplain(x.note, NOTE_MAX);
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
@@ -775,7 +775,7 @@ export function resultIssues(
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
       // A verify remark is its item ✗: kept open, its item cannot be ✓ in the same result; closed, it cannot be ✗.
       const item = checks && remark?.item;
-      const mark = item ? (r.context ?? []).find((x) => x.criterion === c && x.item === item) : undefined;
+      const mark = item ? (r.context ?? []).find((x) => checks && x.item === item) : undefined;
       if (mark && KEEPS_OPEN.includes(v.verdict) && isCheckOk(mark.score))
         out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} is ✓: mark the item ✗ as the remark stands, or judge the remark fixed`);
       if (mark && !KEEPS_OPEN.includes(v.verdict) && !isCheckOk(mark.score))
@@ -783,9 +783,9 @@ export function resultIssues(
     }
     if (checks && manifest) {
       const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
-      const unchecked = items.filter(({ item }) => !context.has(`${item}\0${c}`) && !leftToUser.has(item));
+      const unchecked = items.filter(({ item }) => !context.has(item) && !leftToUser.has(item));
       if (unchecked.length) out.push(`no ${c} check for manifest items ${list(unchecked.map(({ item }) => item))}`);
-      const checkedTwice = items.filter(({ item }) => context.get(`${item}\0${c}`)! > 1);
+      const checkedTwice = items.filter(({ item }) => context.get(item)! > 1);
       if (checkedTwice.length) out.push(`duplicate ${c} checks for manifest items ${list(checkedTwice.map(({ item }) => item))}`);
       const ran = counts((r.runs ?? []).map((x) => x.evidence));
       const left = manifest.evidence.filter((x) => !ran.has(x.id)).map((x) => x.id);
@@ -804,12 +804,12 @@ export function resultIssues(
       const results = new Map<string, Pick<EvidenceRun, "result">>();
       for (const x of r.runs ?? []) results.set(x.evidence, x);
       const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
-      const oks = new Set((r.context ?? []).filter((x) => x.criterion === VERIFY && isCheckOk(x.score)).map((x) => x.item));
+      const oks = new Set((r.context ?? []).filter((x) => isCheckOk(x.score)).map((x) => x.item));
       const unearned = unproven.filter(({ item }) => oks.has(item)).map(({ item }) => item);
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: mark ${unearned.length === 1 ? "it" : "them"} ✗`);
       if (unproven.length && oks.has("coverage:intent"))
         out.push(`coverage:intent is ✓ while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
-      const proofs = (r.context ?? []).filter((x) => x.criterion === VERIFY && isProofItem(x.item));
+      const proofs = (r.context ?? []).filter((x) => isProofItem(x.item));
       const runs = new Map((r.runs ?? []).map((x) => [x.evidence, x] as const));
       const leftSomethingToSee = (run: EvidenceRun | undefined) => run?.result === "pass" && (run.media.length > 0 || !!run.output);
       const unseen = proofs
@@ -871,7 +871,7 @@ export function parseResult(
   const items = new Set(manifest && criteria.includes(VERIFY) ? verifyItems(manifest).map((x) => x.item) : []);
   const checked: ContextScore[] = arr(r.context).flatMap((c) => {
     const item = str(c.item);
-    return items.has(item) && typeof c.ok === "boolean" ? [{ item, criterion: VERIFY, score: checkScore(c.ok), note: str(c.note) }] : [];
+    return items.has(item) && typeof c.ok === "boolean" ? [{ item, score: checkScore(c.ok), note: str(c.note) }] : [];
   });
   const verdicts: ResponseVerdict[] = [];
   for (const v of arr(r.verdicts)) {

@@ -139,7 +139,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const applyPass = (a: Agent, at: string) => {
     const result = a.result!;
     const asked = new Set(a.asked);
-    if (a.criteria.includes(VERIFY)) for (const c of result.context ?? []) if (c.criterion === VERIFY) lastDefinition.set(c.item, c.definition);
+    if (a.criteria.includes(VERIFY)) for (const c of result.context ?? []) lastDefinition.set(c.item, c.definition);
     for (const v of result.verdicts ?? []) {
       const r = remarks[v.remark - 1];
       if (!r || !a.criteria.includes(r.criterion) || !asked.has(r.number) || !verdictsFor(r).includes(v.verdict)) continue;
@@ -152,7 +152,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     const accepted = userAcceptedItems(remarks);
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
-        if (c.criterion !== VERIFY || isCheckOk(c.score) || openItems.has(c.item)) continue;
+        if (isCheckOk(c.score) || openItems.has(c.item)) continue;
         if (accepted.has(c.item) && acceptedAs.get(c.item) === c.definition) continue;
         raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] });
       }

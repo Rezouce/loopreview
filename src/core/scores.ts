@@ -35,7 +35,8 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
 
 /** Verify's checks of each manifest item (`decision:<id>`…), by pass. */
-export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
+export const contextNotes = (e: Evaluation): Map<string, Note[]> =>
+  byKey(e, (r) => (r.context ?? []).map((c) => ({ ...c, criterion: VERIFY })), (c) => c.item, note);
 
 /** The lowest of the scores given to something, null when nobody scored it yet. */
 export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);

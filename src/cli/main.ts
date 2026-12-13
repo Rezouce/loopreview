@@ -184,9 +184,10 @@ ${IMPACT_USAGE}
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with the
-                              decisions, the coverage, the criteria, each criterion's human proof
-                              (✓ or ✗), the invariants and each evidence run, then the remarks by who acts next: those the user settles, those
+  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with its
+                              check (✓ or ✗) of each decision, the coverage, each criterion and its
+                              human proof, each invariant and each evidence run, then the remarks
+                              by who acts next: those the user settles, those
                               to fix, worst first, each with its number, state and fix, the minor
                               ones, those waiting for a reviewer's verdict, and the closed ones.
                               --markdown: the remarks as a table to send the user as is, each
