@@ -7,6 +7,9 @@ with what each does and who meets it, from which lr tells what blocks, each with
 change breaks, a file that must change too). The page lists them, each on its own page with its
 code. It is a single HTML file: no server runs.
 
+Why lr is built this way, problem by problem: [Why LoopReview](docs/why-loopreview.md), a short
+slide deck for a first read.
+
 ## Five tools, one pass each
 
 LoopReview is five tools an agent chains from a request in plain words. Each call runs one pass
