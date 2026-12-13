@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentResult, EvalEvent, Evaluation } from "../src/core/model.ts";
+import { VERIFY_KINDS, type AgentResult, type EvalEvent, type Evaluation } from "../src/core/model.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { CodeSource } from "../src/core/extracts.ts";
 
@@ -90,7 +90,7 @@ export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerd
     summary: criteria.map((c) => ({ criterion: c, summary: low(c) || c === "verify" ? `Summary of ${c}.` : "" })),
     findings: bugs ? [{ criterion: "bugs", harm: "breaks", reach: "normal", title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
     // Verify's checks (a reviewer's prompt lists none): each human proof is shown here, as every run passes and prints what it did; its other items are ✗.
-    context: [...prompt.matchAll(/^  - ((?:decision|coverage|acceptance_criterion|invariant|proof|evidence):\S+)$/gm)].map(([, item]) =>
+    context: [...prompt.matchAll(new RegExp(`^  - ((?:${VERIFY_KINDS.join("|")}):\\S+)$`, "gm"))].map(([, item]) =>
       item!.startsWith("proof:") ? { item: item!, ok: true, note: "" } : { item: item!, ok: false, note: `Checked ${item!.replace(":", " ")}.` },
     ),
     verdicts: verdicts.map(({ remark, criterion, verdict: v }) => {
