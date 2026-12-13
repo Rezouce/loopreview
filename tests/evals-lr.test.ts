@@ -27,11 +27,17 @@ describe("the evaluation of a branch", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     const e = analyze(evals);
+    // What an older lr wrote: its format number, and criteria it had (Architecture, Best approach).
     const spec = join(evals.dir, String(e.id), "spec.json");
-    const { format: _, ...old } = JSON.parse(readFileSync(spec, "utf8"));
-    writeFileSync(spec, JSON.stringify(old));
+    writeFileSync(spec, JSON.stringify({ ...JSON.parse(readFileSync(spec, "utf8")), format: 3 }));
+    const analysis = join(evals.dir, String(e.id), "analyses", "1.json");
+    const stored = JSON.parse(readFileSync(analysis, "utf8"));
+    const older = stored.criteria.flatMap((c: { id: string }) => (c.id === "design" ? [{ ...c, id: "architecture" }, { ...c, id: "approach" }] : [c]));
+    writeFileSync(analysis, JSON.stringify({ ...stored, criteria: older }));
     expect(evals.find(e.id)).toBeNull();
-    expect(analyze(evals).id).toBe(e.id + 1);
+    const fresh = analyze(evals);
+    expect(fresh.id).toBe(e.id + 1);
+    expect(evals.find(fresh.id)!.criteria.map((c) => c.id)).toContain("design");
   });
 });
 
