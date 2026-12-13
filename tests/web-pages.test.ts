@@ -58,7 +58,7 @@ describe("the Review tab", () => {
   it("says no review has run before the agents are chosen, nor while only verify has", () => {
     expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, [])).toContain("No review yet");
     expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, [])).not.toContain("Nothing to fix.");
-    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T09:00:00.000Z", result: { summary: [{ criterion: "verify", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T09:00:00.000Z", result: { summary: [{ criterion: "verify", score: 0, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
     expect(review(job)).toContain("No review yet");
   });
 
@@ -118,7 +118,7 @@ describe("the Review tab", () => {
   it("counts verify's open remarks apart from the remarks to fix, as lr show does", () => {
     const e = evaluation([{ score: 4, title: "Bad" }], {
       agents: [
-        { id: "a0", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T08:00:00.000Z", result: { summary: [{ criterion: "verify", score: 6, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Missing." }] } },
+        { id: "a0", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T08:00:00.000Z", result: { summary: [{ criterion: "verify", score: 0, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "verify", score: 0, note: "Missing." }] } },
         evaluation([{ score: 4, title: "Bad" }]).agents[0]!,
       ],
     } as never);
@@ -181,17 +181,17 @@ describe("the Analysis tab", () => {
       },
     }) as unknown as PageData;
   const judged: AgentResult = {
-    summary: [{ criterion: "verify", score: 5, summary: "An empty comment is saved." }],
+    summary: [{ criterion: "verify", score: 0, summary: "An empty comment is saved." }],
     findings: [], verdicts: [],
     context: [
       { item: "decision:order", criterion: "verify", score: 10, note: "" },
       { item: "decision:db", criterion: "verify", score: 10, note: "" },
-      { item: "coverage:intent", criterion: "verify", score: 7, note: "Nothing checks a too long comment. Add a criterion." },
+      { item: "coverage:intent", criterion: "verify", score: 0, note: "Nothing checks a too long comment. Add a criterion." },
       { item: "acceptance_criterion:post", criterion: "verify", score: 10, note: "" },
-      { item: "acceptance_criterion:empty", criterion: "verify", score: 3, note: "An empty comment is saved." },
+      { item: "acceptance_criterion:empty", criterion: "verify", score: 0, note: "An empty comment is saved." },
       { item: "invariant:anon", criterion: "verify", score: 10, note: "" },
       { item: "evidence:page", criterion: "verify", score: 10, note: "" },
-      { item: "evidence:empty", criterion: "verify", score: 3, note: "The test fails: an empty comment is saved." },
+      { item: "evidence:empty", criterion: "verify", score: 0, note: "The test fails: an empty comment is saved." },
     ],
     runs: [
       { evidence: "page", result: "pass", output: "", media: ["a1-run-1-page.png"], script: [] },
@@ -246,9 +246,10 @@ describe("the Analysis tab", () => {
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the intent</span><span class="tag warn">to confirm by you</span>');
   });
 
-  it("shows what verify saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is not 10", () => {
+  it("shows what verify saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is ✗", () => {
     const html = analysisHTML(page(judged), new Map());
-    expect(html).toMatch(/<span class="mut">Verify<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">5</);
+    // Verify checks: its verdict is a ✗, not a score, with its reason on hover.
+    expect(html).toMatch(/<span class="mut">Verify<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">✗</);
     expect(html).toContain('<span class="tag good">✓ passed</span>');
     expect(html).toContain('<img src="files/a1-run-1-page.png" alt="The comment under the text"');
     expect(html).toContain('<span class="tag bad">✗ failed</span>');
@@ -256,21 +257,21 @@ describe("the Analysis tab", () => {
     expect(html.match(/<pre class="out">Expected 400, received 201<\/pre>/g)).toHaveLength(1);
     expect(html.match(/<img src="files\/a1-run-1-page\.png"/g)).toHaveLength(1);
     expect(html).toMatch(/data-item="acceptance_criterion:empty".*?<span class="tag bad">✗ failed<\/span><span class="mut">Evidence expects<\/span><a href="#analysis" data-goto="evidence-empty"><b>The test passes<\/b><\/a><\/div><\/div><\/div>/s);
-    // Below 10 the note is read under the item, and in the intent for the coverage.
+    // On a ✗ the note is read under the item, and in the intent for the coverage.
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toContain('<div class="vnote">An empty comment is saved.</div>');
-    expect(html).toMatch(/Criteria cover it<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span>/);
+    expect(html).toMatch(/Criteria cover it<\/span><span class="sc[^"]*"[^>]*>✗<\/span><\/span>/);
     expect(html).toContain('<div class="vnote">Nothing checks a too long comment. Add a criterion.</div>');
     expect(html.match(/class="vnote"/g)).toHaveLength(3);
     // And under a decision that does not hold.
-    const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
+    const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 0, note: "Nothing shows product agreed. Link the ticket." } : c)) };
     expect(analysisHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
-    // Several criteria score a decision: each note says which one wrote it.
+    // Verify checks a decision and another criterion scores it: each mark in sight, each note says which one wrote it.
     const two = { ...weak, context: [...weak.context!, { item: "decision:order", criterion: "architecture", score: 7, note: "The order belongs to the query." }] };
     const architect = { id: "a2", runner: "claude", model: null, criteria: ["architecture"], status: "done", result: two };
     expect(analysisHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: weak }, architect] }), new Map())).toContain('<div class="vnote"><b>verify</b>: Nothing shows product agreed. Link the ticket.<br><b>architecture</b>: The order belongs to the query.</div>');
     // And under an invariant that does not hold, before why it must.
-    const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
+    const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 0, note: "A signed-out reader gets a login page." } : c)) };
     expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
   });
 
@@ -293,9 +294,9 @@ describe("the Analysis tab", () => {
     expect(html).toContain('<span class="lk">Script</span><span><a href="files/a1-page-script/.lr-runs/page.spec.ts" download>page.spec.ts</a></span>');
     // Before verify checked it, nothing is said of it.
     expect(analysisHTML(page(null), new Map())).not.toContain("No human proof");
-    // Its remark shows a cross, not a score: a check has none.
-    expect(remarkBadge({ item: "proof:empty", score: 0, blocking: true })).toContain(">✗</span>");
-    expect(remarkBadge({ item: "evidence:empty", score: 3, blocking: true })).toContain(">3</span>");
+    // A verify remark shows a cross, not a score: a check has none. A reviewer's shows its score.
+    expect(remarkBadge({ criterion: "verify", score: 0, blocking: true })).toContain(">✗</span>");
+    expect(remarkBadge({ criterion: "bugs", score: 3, blocking: true })).toContain(">3</span>");
   });
 
   it("follows a criterion's link to its evidence on a click", () => {

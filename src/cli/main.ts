@@ -6,10 +6,10 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isProofItem, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, ruleText, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { ruleText, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
 import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
@@ -86,9 +86,9 @@ export const IMPACT_USAGE = `  lr impact [--pr NUMBER|URL | --head H] [--base B]
 /** The usage of lr verify, in lr help and alone in lr help verify. */
 export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--replace] [--json]
       One pass of verify on the branch's analysis: does the change do what was asked? It runs the
-      evidence, makes each acceptance criterion's human proof (what a reader sees on the page) and
-      checks it ✓ or ✗, checks that the acceptance criteria cover the request and judges the
-      decisions; it does not judge the code. A ✗ opens a remark to fix. It writes verify's brief: the analysis, verify's earlier remarks
+      evidence, makes each acceptance criterion's human proof (what a reader sees on the page),
+      checks that the acceptance criteria cover the request and judges the decisions, each item
+      ✓ or ✗, with no score; it does not judge the code. A ✗ opens a remark to fix. It writes verify's brief: the analysis, verify's earlier remarks
       with their states, and the owner's answers (lr respond), each to judge. Evidence that passed
       in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
       branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
@@ -365,7 +365,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
   const groups = sortRemarks(shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
-    (r) => `| [${r.number}](${link(r.number)}) | ${isProofItem(r.item) ? "✗" : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+    (r) => `| [${r.number}](${link(r.number)}) | ${isCheck(r) ? checkMark(r.score) : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
@@ -426,7 +426,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   out(`Impact: ${impactLine(e, tip)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
-    out(`${isProofItem(r.item) ? "     ✗" : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
+    out(`${isCheck(r) ? `     ${checkMark(r.score)}` : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /** What the owner does next: answer what the reviewer said last, else apply the fix. */
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;
@@ -443,7 +443,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       const s = scores[VERIFY];
       const summary = criterionSummary(shown, VERIFY);
       const at = shown.agents.find((a) => a.criteria.includes(VERIFY));
-      out(`\nVerify: ${s ?? "–"}/10 (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      out(`\nVerify: ${s === undefined ? "–" : checkMark(s)} (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && !isCheckOk(s ?? 0) ? `. ${summary}` : ""}\n`);
       const runs = verifyRuns(shown);
       const toConfirm = unconfirmed(shown);
       const notes = contextNotes(shown);
@@ -462,8 +462,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
-        const mark = kind !== "proof" ? `${bar(low)}/10` : low === undefined ? "     –" : low >= MAX_SCORE ? "     ✓" : "     ✗";
-        if (low === undefined || low >= MAX_SCORE) {
+        const mark = `     ${low === undefined ? "–" : checkMark(low)}`;
+        if (low === undefined || isCheckOk(low)) {
           out(`${mark}  ${named}${ran}\n`);
           continue;
         }

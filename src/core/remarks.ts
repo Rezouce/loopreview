@@ -4,6 +4,8 @@
 
 import {
   VERIFY,
+  checkMark,
+  isCheck,
   isClosed,
   isOpen,
   STATE_LABEL,
@@ -24,7 +26,8 @@ import { blocksBy, MAX_SCORE, ruleOf } from "./scores.ts";
 /** Where a remark is, as lr show and the prompts write it: a verify remark is on the request. */
 export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === VERIFY);
 
-export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) => `${r.number} [${r.criterion} ${r.score}/10] ${r.title} (${remarkWhere(r)})`;
+export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) =>
+  `${r.number} [${r.criterion} ${isCheck(r) ? checkMark(r.score) : `${r.score}/10`}] ${r.title} (${remarkWhere(r)})`;
 
 
 /**

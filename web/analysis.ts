@@ -3,8 +3,8 @@
 
 import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { hasAnalysis, scriptShownName, VERIFY } from "../src/core/model.ts";
-import { badge, checkTag, esc, lines, rich } from "../src/core/html.ts";
+import { hasAnalysis, isCheckOk, scriptShownName, VERIFY } from "../src/core/model.ts";
+import { checkBadge, checkTag, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
@@ -14,7 +14,7 @@ import { fileUrl, pageHead } from "./shell.ts";
 import { critName, flash } from "./util.ts";
 import { impactCard } from "./impact.ts";
 
-/** Verify's verdict on the latest analysis and commits: not run, at work, or its latest pass's score with its reason on hover. */
+/** Verify's verdict on the latest analysis and commits: not run, at work, or its latest pass's check (✓ or ✗) with its reason on hover. */
 function verdict(all: Evaluation): string {
   if (!all.criteria.some((c) => c.id === VERIFY)) return "";
   const waiting = verifyWaiting(all);
@@ -22,12 +22,12 @@ function verdict(all: Evaluation): string {
   const e = latest(all);
   const score = overall(e)[VERIFY] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(VERIFY) ? (a.result?.summary.filter((s) => s.criterion === VERIFY) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
-  return `<span class="jobv"><span class="mut">Verify</span>${badge(score, "", why || undefined)}</span>`;
+  return `<span class="jobv"><span class="mut">Verify</span>${score === null ? "" : checkBadge(isCheckOk(score), "", why || undefined)}</span>`;
 }
 
 const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${lines(text)}</div></div>`;
 
-/** Below 10, the notes say what to fix: they are read on the page, not on hover, each with the criterion that wrote it when several score the item (a decision). */
+/** On a ✗ or below 10, the notes say what to fix: they are read on the page, not on hover, each with the criterion that wrote it when several judge the item (a decision). */
 function lowNote(v: ManifestView, key: string): string {
   const notes = v.notes.get(key) ?? [];
   const score = lowestScore(notes);
@@ -83,7 +83,7 @@ function provedBy(m: Manifest, id: string, s: RunState): string {
 function proofCheck(v: ManifestView, id: string, score: number | null): string {
   const notes = v.notes.get(`proof:${id}`) ?? [];
   if (score === null) return "";
-  const shown = score >= MAX_SCORE;
+  const shown = isCheckOk(score);
   const why = shown ? "" : notes.filter((n) => n.note).map((n) => rich(n.note)).join("<br>");
   return `<div class="proof"><div class="proof-h">${checkTag(shown)}<span class="mut">${shown ? "Shown on the page" : "No human proof"}</span></div>${why ? `<div class="vnote">${why}</div>` : ""}</div>`;
 }

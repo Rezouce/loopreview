@@ -1,11 +1,11 @@
 // The manifest on the Analysis tab: what the owner provided besides the code, each item with the
 // scores the agents gave it.
 
-import type { Manifest } from "../src/core/model.ts";
+import { isCheck, isCheckOk, type Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
 import { GOOD_SCORE, lowestScore, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
-import { badge, esc, lines, rich } from "../src/core/html.ts";
+import { badge, checkBadge, esc, lines, rich } from "../src/core/html.ts";
 import { critName } from "./util.ts";
 
 export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
@@ -28,10 +28,13 @@ export function notesTip(list: Note[]): string {
     .join("\n");
 }
 
-/** An item's score, the lowest its agents gave, with their reasons on hover; nothing before an agent scored it. */
+/** An item's marks, with their reasons on hover: verify's check (✓ or ✗), then the lowest score the reviewers gave; nothing before an agent judged it. */
 export function scoreBadge(list: Note[]): string {
-  const score = lowestScore(list);
-  return score === null ? "" : badge(score, "s", notesTip(list));
+  const checks = list.filter(isCheck);
+  const scores = list.filter((n) => !isCheck(n));
+  const check = lowestScore(checks);
+  const score = lowestScore(scores);
+  return (check === null ? "" : checkBadge(isCheckOk(check), "s", notesTip(checks))) + (score === null ? "" : badge(score, "s", notesTip(scores)));
 }
 
 /** One item: its score (none before an agent scored it, the reasons on hover), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */

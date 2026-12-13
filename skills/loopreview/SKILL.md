@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Turn a plain request into LoopReview calls on a branch or a pull request. Five tools, one pass each - analyze (the manifest - intent, acceptance criteria, invariants, decisions, evidence), verify (does the change do what was asked), review (one reviewer on chosen criteria), impact (how much care the change needs), split (cut a branch into pull requests). Chain them as asked ("analyse la PR 12", "analyse puis vérifie", "loop verify jusqu'à 10", "review les tests jusqu'à plus de fix"). Loop only on a condition the request gives, answering each open remark between passes; stop and ask on a refused dispute. On a pull request not the user's, one pass each and no code change. For split, wait for approval of the plan. Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get a branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Turn a plain request into LoopReview calls on a branch or a pull request. Five tools, one pass each - analyze (the manifest), verify (does the change do what was asked), review (one reviewer on chosen criteria), impact (how much care the change needs), split (cut a branch into pull requests). Chain them as asked ("analyse la PR 12", "analyse puis vérifie", "aligne ma branche" = analyze then verify until no remark is open, "review les tests jusqu'à plus de fix"). Loop only on a condition the request gives, answering each open remark between passes; stop and ask on a refused dispute. On a pull request not the user's, one pass each and no code change. For split, wait for approval of the plan. Use it when the user asks for a review, an analysis or to align in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche", "aligne ma branche"), for a LoopReview (or lr) evaluation, or to get a branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: turn a request into calls
@@ -13,8 +13,9 @@ loops it asks for, with its stop condition.
   acceptance criteria, the invariants, the decisions, the evidence) from a manifest you write. It
   runs no agent.
 - **verify** (`lr verify`): an agent checks that the change does what was asked. It runs the
-  evidence, checks that the criteria cover the request and judges the decisions. It does not
-  judge the code. It needs an analysis.
+  evidence, checks that the criteria cover the request and judges the decisions. It gives no
+  score: each item is ✓ or ✗, and each ✗ is a remark that blocks. Its verdict is ✓ when every
+  item is. It does not judge the code. It needs an analysis.
 - **review** (`lr review`, or `lr brief` for several reviewers at once): an agent reports the
   problems it finds on the criteria it is given (tests, performance, bugs…), each scored from 0
   to 9 with the code it is about. It needs no analysis; with one, the reviewer reads it.
@@ -44,7 +45,7 @@ Before any call, settle four things from the request.
 |---|---|
 | "analyse la PR 12", "analyse ma branche" | analyze, once |
 | "analyse puis vérifie la PR 12" | analyze, then verify, once each |
-| "lance une analyse puis loop la vérification jusqu'à une note de 10" | analyze, then verify in a loop until it scores 10, answering verify's remarks between passes |
+| "aligne ma branche", "align", "align la PR 12" | analyze, then verify in a loop until a pass leaves no verify remark open, answering verify's remarks between passes |
 | "fais une review de test jusqu'à ce qu'il n'y ait plus de fix remontées" | review on Tested in a loop until it has no remark to fix, answering its remarks between passes |
 | "review les performances sur la PR 12" | review on Performance, once |
 | "review les tests et les bugs jusqu'à 9" | two reviewers, each in its own loop until each of its criteria scores 9 or more |
@@ -61,8 +62,10 @@ When a word matches no criterion, or two, ask.
 **The condition.** A tool loops only when the request gives a condition to stop on: a score
 ("jusqu'à 10", "until 9"), no remark left to fix ("jusqu'à ce qu'il n'y ait plus de fix"), or a
 number of passes ("3 passes"). Without a condition, each tool runs once. The condition applies to
-the tools it names: in "lance une analyse puis loop la vérification jusqu'à 10", only verify
-loops. When the request asks to loop and names no condition, ask for one.
+the tools it names: in "analyse puis review les tests jusqu'à 9", only the tests reviewer
+loops. "Align" carries its own condition: verify loops until a pass leaves none of its remarks
+open. Verify has no score: a condition on its score ("jusqu'à 10") means the same. When the
+request asks to loop and names no condition, ask for one.
 
 **The target.** The current branch, another branch, or a pull request (by number or link).
 Commit everything first: `lr` evaluates the commits, not the working tree. Use the repository's
@@ -113,7 +116,7 @@ questions, for a user who has not seen the code:
   real-use volumes, what happens elsewhere, what comes next. Every reviewer reads it.
 - `acceptance_criteria` (at least one): how will we know it is done? Each `what` is one checkable
   thing the user sees or can do. Together they cover the request: split it into the things one
-  can check, one criterion each. Verify names a missing one and scores the coverage low.
+  can check, one criterion each. Verify names a missing one and marks the coverage ✗.
 - `invariants` (required, an empty list when there is none): what must the change not break?
   Each `what` is behaviour that must still hold (a reader who is not signed in still sees the
   article), with an optional `why`.
@@ -378,8 +381,8 @@ dropped, and its result is no longer taken.
 Only for a tool the request gives a condition to (step 1), and only on the user's own branch.
 Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
 
-1. **Check its condition** with `lr show`: verify's score, the scores of the reviewer's criteria,
-   and its remarks to fix (open remarks their criterion's rule blocks). "No fix left"
+1. **Check its condition** with `lr show`: verify's open remarks (every one blocks), the scores
+   of the reviewer's criteria, and its remarks to fix (open remarks their criterion's rule blocks). "No fix left"
    means none of its remarks to fix is open; its minor remarks do not count. When the condition
    is met, this tool's loop is over.
 2. **Stop and ask** when one of its remarks is a dispute it refused: only the user settles it.
@@ -425,7 +428,7 @@ page's link again (step 2). Then write, in the user's language, a first line, th
 `lr show --markdown` prints, copied as it is, and a last line. Nothing more:
 
 ```
-#9: verify 8/10, 3 to fix, 12 minor. Weakest: Security (6).
+#9: verify ✗, 3 to fix, 12 minor. Weakest: Security (6).
 
 | Id | Score | Criterion | Title | State |
 |---|---|---|---|---|
@@ -435,13 +438,13 @@ page's link again (step 2). Then write, in the user's language, a first line, th
 Dispute 7 waits for your ruling: accept it or refuse it.
 ```
 
-- The first line: the evaluation, verify's score when it ran, how many remarks to fix and minor,
+- The first line: the evaluation, verify's verdict (✓ or ✗) when it ran, how many remarks to fix and minor,
   the weakest criterion, and why each loop stopped (its condition met, a dispute to settle, a
   decision to take). For an analysis alone, the line sums up the analysis and there is no table.
   Once the impact is rated, name each axis rated high.
 - The table holds every remark but the fixed and verified ones (the page keeps them), the open
   ones first, minor ones included, then the closed ones; each number links to the remark's page. Copy it as is: do not shorten it, translate it or
-  reorder it. Verify's items below 10 are in `lr show`: name the ones that keep it from 10.
+  reorder it. Verify's items marked ✗ are in `lr show`: name them.
 - The last line says what waits for the user: a dispute to settle by its number, a decision.
 
 Then stop. Without a condition in the request, do not fix anything and do not start another

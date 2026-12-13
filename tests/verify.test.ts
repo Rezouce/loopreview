@@ -7,7 +7,7 @@ import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
 import { latest, overall, verifyRuns } from "../src/core/scores.ts";
-import { atScore, fakeResult, featureRepo, MANIFEST, runsAsked, stateIn, verdictsAsked, type Repo } from "./helpers.ts";
+import { atCheck, fakeResult, featureRepo, MANIFEST, runsAsked, stateIn, verdictsAsked, type Repo } from "./helpers.ts";
 
 const ASSETS = { js: "/*app*/", css: "" };
 
@@ -59,7 +59,7 @@ const analyze = () => lr("analyze", "--manifest", join(scratch, "manifest.json")
 const promptOf = (out: string) => readFileSync(/Read (.+?) and do what it says\./.exec(out)![1]!, "utf8");
 const agentOf = (out: string) => /^ {2}(a\d+) {2}/m.exec(out)![1]!;
 
-/** Hands in verify's result with lr submit, as its subagent does: every item at `score`, unless the result says otherwise. */
+/** Hands in verify's result with lr submit, as its subagent does. */
 async function submit(agent: string, result: Record<string, unknown>) {
   const file = join(scratch, `${agent}.json`);
   writeFileSync(file, JSON.stringify(result));
@@ -68,9 +68,10 @@ async function submit(agent: string, result: Record<string, unknown>) {
   return r;
 }
 
-const scored = (prompt: string, score: number, verdict?: Parameters<typeof fakeResult>[2]) => {
+/** Verify's result with every item checked `ok` (✓) or not (✗), unless the result says otherwise. */
+const checked = (prompt: string, ok: boolean, verdict?: Parameters<typeof fakeResult>[2]) => {
   const result = fakeResult(prompt, ["verify"], verdict);
-  return { ...result, context: result.context.map((c) => atScore(c, score)), summary: [{ criterion: "verify", score, summary: score < 10 ? "Not met yet." : "" }] };
+  return { ...result, context: result.context.map((c) => atCheck(c, ok)), summary: [{ criterion: "verify", summary: ok ? "" : "Not met yet." }] };
 };
 
 describe("lr verify", () => {
@@ -98,7 +99,7 @@ describe("lr verify", () => {
     expect(new Evals(repo.dir).get(1).agents.at(-1)).toMatchObject({ runner: "codex", effort: "high", criteria: ["verify"] });
   });
 
-  it("runs a first pass: the analysis in its brief, its result scored and its remarks on the Analysis tab", async () => {
+  it("runs a first pass: the analysis in its brief, its result checked and its remarks on the Analysis tab", async () => {
     setUp();
     expect((await analyze()).out).toContain("lr verify   (one pass of verify");
     const r = await lr("verify", "--agent", "claude:opus@high");
@@ -111,20 +112,21 @@ describe("lr verify", () => {
     expect(prompt).not.toContain("## Your open remarks");
     expect(runsAsked(prompt)).toEqual(["doubles"]);
 
-    await submit(agentOf(r.out), scored(prompt, 6));
+    await submit(agentOf(r.out), checked(prompt, false));
     const evals = new Evals(repo.dir);
     const e = evals.get(1);
-    expect(overall(latest(e)).verify).toBe(6);
+    // Verify's ✗ is kept as the score at 0.
+    expect(overall(latest(e)).verify).toBe(0);
     const remarks = evals.remarks(e);
     expect(remarks.length).toBeGreaterThan(0);
     expect(remarks.every((x) => x.criterion === "verify" && x.state === "new")).toBe(true);
-    // The page the Analysis tab reads: verify's pass with its score and runs, and its remarks.
+    // The page the Analysis tab reads: verify's pass with its check and runs, and its remarks.
     const data = readPageData(readFileSync(evals.pageFile(1), "utf8"));
-    expect(overall(latest(data.view.evaluation)).verify).toBe(6);
+    expect(overall(latest(data.view.evaluation)).verify).toBe(0);
     expect(verifyRuns(latest(data.view.evaluation)).get("doubles")?.result).toBe("pass");
     expect(data.view.remarks.map((x) => x.state)).toEqual(remarks.map(() => "new"));
 
-    // A missing human proof is a ✗, not a score, in lr show's verdict, its remarks and its table.
+    // Each item verify marks ✗ is a ✗, not a score, in lr show's verdict, its remarks and its table.
     const proof = remarks.find((x) => x.item === "proof:doubles")!;
     const shown = (await lr("show")).out;
     expect(shown).toContain(`\n     ✗  Human proof: f of 2 gives 4 [remark ${proof.number}, new]\n        No screenshot shows it.\n`);
@@ -136,7 +138,7 @@ describe("lr verify", () => {
     setUp();
     await analyze();
     const first = await lr("verify", "--agent", "claude");
-    await submit(agentOf(first.out), scored(promptOf(first.out), 6));
+    await submit(agentOf(first.out), checked(promptOf(first.out), false));
     const remarks = new Evals(repo.dir).remarks(new Evals(repo.dir).get(1));
     expect(remarks.length).toBeGreaterThanOrEqual(3);
     // The owner fixes the first two and disputes the rest: the PDF export comes in another pull request.
@@ -158,7 +160,7 @@ describe("lr verify", () => {
     // The first fix holds, the second does not; the first dispute is agreed, the others are not.
     const verdict = (n: number, state: string) =>
       state === "fixed, to verify" ? (n === remarks[0]!.number ? "fixed" : "not_fixed") : n === remarks[2]!.number ? "agree" : "disagree";
-    const result = scored(prompt, 6, verdict);
+    const result = checked(prompt, false, verdict);
     await submit(agentOf(second.out), result);
     const after = new Evals(repo.dir).remarks(new Evals(repo.dir).get(1));
     const stateOf = (n: number) => after.find((x) => x.number === n)!.state;
@@ -176,7 +178,7 @@ describe("lr verify", () => {
     const checkout = new Evals(repo.dir).reviewer(1, agentOf(first.out)).checkout;
     mkdirSync(join(checkout, ".lr-runs"), { recursive: true });
     writeFileSync(join(checkout, ".lr-runs", "shot.png"), "png");
-    const firstResult = scored(promptOf(first.out), 6);
+    const firstResult = checked(promptOf(first.out), false);
     await submit(agentOf(first.out), { ...firstResult, runs: firstResult.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] })) });
 
     // Same commit, same analysis: the evidence passed, so the next pass does not run it.
@@ -193,7 +195,7 @@ describe("lr verify", () => {
     expect(prompt).not.toContain("install the dependencies");
     expect(prompt).not.toContain("Build again before you");
     // Its result gives no run: lr keeps the earlier one, and the criterion it proves may score 10.
-    await submit(agentOf(second.out), scored(prompt, 10, () => "gone"));
+    await submit(agentOf(second.out), checked(prompt, true, () => "gone"));
     const shown = latest(new Evals(repo.dir).get(1));
     expect(overall(shown).verify).toBe(10);
     expect(verifyRuns(shown).get("doubles")).toMatchObject({ result: "pass", output: "Ran doubles.", media: ["a1-run-1-shot.png"] });
@@ -203,7 +205,7 @@ describe("lr verify", () => {
 
     // A pass that runs a carried evidence again anyway: its own run wins over the carried one.
     const again = await lr("verify", "--agent", "claude");
-    await submit(agentOf(again.out), { ...scored(promptOf(again.out), 10), runs: [{ evidence: "doubles", result: "pass", output: "Ran it again.", media: [] }] });
+    await submit(agentOf(again.out), { ...checked(promptOf(again.out), true), runs: [{ evidence: "doubles", result: "pass", output: "Ran it again.", media: [] }] });
     expect(verifyRuns(latest(new Evals(repo.dir).get(1))).get("doubles")).toMatchObject({ output: "Ran it again.", media: [] });
 
     // Other steps for the evidence: it runs again.
@@ -211,12 +213,12 @@ describe("lr verify", () => {
     await analyze();
     const changed = await lr("verify", "--agent", "claude");
     expect(runsAsked(promptOf(changed.out))).toEqual(["doubles"]);
-    await submit(agentOf(changed.out), { ...scored(promptOf(changed.out), 6), runs: [{ evidence: "doubles", result: "fail", output: "It printed 2.", media: [] }] });
+    await submit(agentOf(changed.out), { ...checked(promptOf(changed.out), false), runs: [{ evidence: "doubles", result: "fail", output: "It printed 2.", media: [] }] });
 
     // A failed run is run again, even on the same commit.
     const failed = await lr("verify", "--agent", "claude");
     expect(runsAsked(promptOf(failed.out))).toEqual(["doubles"]);
-    await submit(agentOf(failed.out), scored(promptOf(failed.out), 10, () => "gone"));
+    await submit(agentOf(failed.out), checked(promptOf(failed.out), true, () => "gone"));
 
     // A new commit: every evidence item runs again.
     repo.write("src/a.ts", "export const a = 3;\n");

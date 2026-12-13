@@ -172,11 +172,14 @@ describe("resultSchema", () => {
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
   });
 
-  it("gives verify no findings: it scores the request, not the code", () => {
+  it("gives verify no findings and no score: it checks the request, not the code", () => {
     const s = resultSchema(["verify"]) as any;
     expect(s.required).toEqual(["summary", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties).not.toHaveProperty("findings");
-    expect(s.properties.summary.items.required).toEqual(["criterion", "score", "summary"]);
+    expect(s.properties.summary.items.required).toEqual(["criterion", "summary"]);
+    expect(s.properties.context.items.required).toEqual(["item", "criterion", "ok", "note"]);
+    // A reviewer still scores the owner's items it judges.
+    expect((resultSchema(["architecture"]) as any).properties.context.items.required).toEqual(["item", "criterion", "score", "note"]);
   });
 });
 
@@ -316,7 +319,7 @@ describe("parseResult", () => {
   it("reads no location in verify's verdicts, whose remarks are on the request", () => {
     const remarks = [remark({ criterion: "verify", locations: [] }, "fixed")];
     const refusal = { remark: 1, verdict: "not_fixed", note: "Still.", locations: [where({ path: "nowhere.ts" })] };
-    const r = parseResult({ summary: [{ criterion: "verify", score: 6, summary: "x" }], verdicts: [refusal] }, code, ["verify"], null, DEFAULT_CRITERIA, remarks);
+    const r = parseResult({ summary: [{ criterion: "verify", summary: "x" }], verdicts: [refusal] }, code, ["verify"], null, DEFAULT_CRITERIA, remarks);
     expect(r.verdicts).toEqual([{ remark: 1, criterion: "verify", verdict: "not_fixed", note: "Still." }]);
   });
 
@@ -338,7 +341,7 @@ describe("parseResult", () => {
     expect(() => parseResult({ summary: [{ criterion: "bugs", score: 9, summary: "" }] }, code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/findings/);
   });
 
-  it("scores each criterion from its worst finding or remark the reviewer keeps open, 10 without one; verify scores its own", () => {
+  it("scores each criterion from its worst finding or remark the reviewer keeps open, 10 without one; verify checks its own", () => {
     const minor = { criterion: "bugs", harm: "polish", reach: "normal", title: "Loose name", detail: "", fix: "Name it total.", locations: [] };
     const scored = (findings: unknown[], verdicts: unknown[] = []) => readOne(findings, verdicts).summary[0]!.score;
     expect(scored([minor])).toBe(9);
@@ -347,8 +350,18 @@ describe("parseResult", () => {
     expect(scored([minor], [kept])).toBe(4);
     expect(scored([minor], [{ ...kept, verdict: "fixed" }])).toBe(9);
     expect(readOne([], [{ ...kept, verdict: "fixed" }]).summary).toEqual([{ criterion: "bugs", score: 10, summary: "x" }]);
-    const own = parseResult({ summary: [{ criterion: "verify", score: 6, summary: "x" }] }, code, ["verify"], null, DEFAULT_CRITERIA);
-    expect(own.summary).toEqual([{ criterion: "verify", score: 6, summary: "x" }]);
+    // Verify's check comes from its items: ✓ (kept as 10) when every one is ✓, ✗ (kept as 0) as soon as one is not, a score it gives aside.
+    const m = stored();
+    const own = (checks: boolean[]) =>
+      parseResult({ summary: [{ criterion: "verify", score: 6, summary: "x" }], context: ["coverage:intent", "evidence:v"].slice(0, checks.length).map((item, i) => ({ item, criterion: "verify", ok: checks[i], note: "" })) }, NO_CODE, ["verify"], m, [VERIFY_CRITERION]).summary;
+    expect(own([true, true])).toEqual([{ criterion: "verify", score: 10, summary: "x" }]);
+    expect(own([true, false])).toEqual([{ criterion: "verify", score: 0, summary: "x" }]);
+    // A departure left to the user does not count.
+    const left = parseResult(
+      { summary: [{ criterion: "verify", summary: "x" }], context: [{ item: "decision:asked", criterion: "verify", ok: false, note: "No agreement." }], unconfirmed: ["asked"] },
+      NO_CODE, ["verify"], stored({ decisions: [{ id: "asked", what: "Oldest first", why: "The user asked for it.", agreed: null, departs: true }] }), [VERIFY_CRITERION],
+    );
+    expect(left.summary).toEqual([{ criterion: "verify", score: 10, summary: "x" }]);
   });
 
   it("refuses an answer with no summary", () => {
@@ -405,7 +418,7 @@ describe("resultIssues", () => {
     ]);
   });
 
-  it("refuses a verify remark kept open while its item scores 10 in the same result", () => {
+  it("refuses a verify remark kept open while its item is ✓ in the same result", () => {
     const open = remark({ criterion: "verify", item: "coverage:intent", locations: [], harm: null, reach: null }, "fixed");
     const result = (score: number, verdict: "not_fixed" | "fixed") => ({
       summary: [{ criterion: "verify", score, summary: "" }],
@@ -413,13 +426,13 @@ describe("resultIssues", () => {
       context: [{ item: "coverage:intent", criterion: "verify", score, note: "Checked." }],
       verdicts: [{ remark: 1, criterion: "verify", verdict, note: "Judged." }],
     });
-    const issue = "the verify verdict on remark 1 keeps it open (not_fixed) while coverage:intent scores 10: score the item as the remark stands, or judge the remark fixed";
+    const issue = "the verify verdict on remark 1 keeps it open (not_fixed) while coverage:intent is ✓: mark the item ✗ as the remark stands, or judge the remark fixed";
     expect(resultIssues(result(10, "not_fixed"), ["verify"], null, [], [open])).toContain(issue);
-    expect(resultIssues(result(7, "not_fixed"), ["verify"], null, [], [open])).not.toContain(issue);
+    expect(resultIssues(result(0, "not_fixed"), ["verify"], null, [], [open])).not.toContain(issue);
     expect(resultIssues(result(10, "fixed"), ["verify"], null, [], [open])).not.toContain(issue);
   });
 
-  it("refuses a 10 for a criterion, an invariant or the coverage when their evidence did not pass, one failure being enough", () => {
+  it("refuses a ✓ for a criterion, an invariant or the coverage when their evidence did not pass, one failure being enough", () => {
     const m = stored({
       invariants: [{ id: "fast", what: "The page still opens at once", why: null }],
       evidence: [
@@ -429,7 +442,7 @@ describe("resultIssues", () => {
       ],
     });
     const result = (scores: Record<string, number>, runs: { evidence: string; result: "pass" | "fail" | "not_run" }[]) => ({
-      summary: [{ criterion: "verify", score: 6, summary: "The page is slow." }],
+      summary: [{ criterion: "verify", score: 0, summary: "The page is slow." }],
       findings: [],
       context: ["coverage:intent", "acceptance_criterion:sorted", "invariant:fast", "evidence:v", "evidence:w", "evidence:x"].map((item) => ({ item, criterion: "verify", score: scores[item] ?? 10, note: (scores[item] ?? 10) < 10 ? "It fails." : "" })),
       verdicts: [],
@@ -440,14 +453,14 @@ describe("resultIssues", () => {
     // One of the invariant's two evidence items fails: the other passing does not prove it.
     const slow = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }, { evidence: "x", result: "fail" as const }];
     expect(resultIssues(result({}, passed), ["verify"], m)).toEqual([]);
-    expect(resultIssues(result({ "evidence:x": 3, "invariant:fast": 3, "coverage:intent": 3 }, slow), ["verify"], m)).toEqual([]);
-    expect(resultIssues(result({ "evidence:x": 3 }, slow), ["verify"], m)).toEqual([
-      "the evidence that proves invariant:fast did not pass: score it below 10",
-      "coverage:intent scores 10 while the evidence that proves invariant:fast did not pass",
+    expect(resultIssues(result({ "evidence:x": 0, "invariant:fast": 0, "coverage:intent": 0 }, slow), ["verify"], m)).toEqual([]);
+    expect(resultIssues(result({ "evidence:x": 0 }, slow), ["verify"], m)).toEqual([
+      "the evidence that proves invariant:fast did not pass: mark it ✗",
+      "coverage:intent is ✓ while the evidence that proves invariant:fast did not pass",
     ]);
   });
 
-  it("takes a human proof as a check: shown only at 10, by a run that passed and saved something to see; missing at 0, with what to make", () => {
+  it("takes a human proof as shown only by a run that passed and saved something to see; missing, with what to make", () => {
     const m = stored({
       evidence: [
         { id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] },
@@ -455,7 +468,7 @@ describe("resultIssues", () => {
       ],
     });
     const result = (proof: number, run: { result: "pass" | "fail"; output: string; media: string[] }) => ({
-      summary: [{ criterion: "verify", score: proof === 10 ? 10 : 6, summary: proof === 10 ? "" : "Nothing shows the list." }],
+      summary: [{ criterion: "verify", score: proof, summary: proof === 10 ? "" : "Nothing shows the list." }],
       findings: [],
       context: [{ item: "proof:sorted", criterion: "verify", score: proof, note: proof === 10 ? "" : "Take a screenshot of the sorted list." }],
       verdicts: [],
@@ -468,14 +481,13 @@ describe("resultIssues", () => {
     const shot = { result: "pass" as const, output: "", media: [".lr-runs/list.png"] };
     expect(resultIssues(result(10, shot), ["verify"], m)).toEqual([]);
     expect(resultIssues(result(0, { result: "fail", output: "The page is blank.", media: [] }), ["verify"], m)).toEqual([]);
-    // Neither a score between nor a check the runs do not back.
-    expect(resultIssues(result(7, shot), ["verify"], m)).toEqual(["proof:sorted is a check, not a score: 10 when shown, 0 when missing"]);
+    // Not a ✓ the runs do not back.
     expect(resultIssues(result(10, { result: "fail", output: "The page is blank.", media: [] }), ["verify"], m)).toEqual([
-      "proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: score 0",
+      "proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: mark it ✗",
     ]);
     // A passing test that shows nothing to a reader is no human proof.
     const tested = { ...result(10, shot), runs: [{ evidence: "v", result: "pass" as const, output: "Passed.", media: [], script: [] }, { evidence: "s", result: "not_run" as const, output: "No browser.", media: [], script: [] }] };
-    expect(resultIssues(tested, ["verify"], m)).toContain("proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: score 0");
+    expect(resultIssues(tested, ["verify"], m)).toContain("proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: mark it ✗");
   });
 
   it("asks verify to make each human proof as shows says, to save its script, and to run again the scripts of an earlier pass", () => {
@@ -493,7 +505,7 @@ describe("resultIssues", () => {
     // A pass that runs nothing of the code gets no script to run, and says why each proof is missing.
     const readOnly = buildPrompt(spec, { ...agent, readOnly: true }, [], [], { filesDir: "/f" });
     expect(readOnly).not.toContain("## The scripts of an earlier pass");
-    expect(readOnly).toContain("Check each human proof 0, its note saying the proof was not made because the pull request's code is not run");
+    expect(readOnly).toContain("Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run");
     // Nor does evidence that already passed on this commit: it is not run again.
     const carried = { evidence: "s", result: "pass" as const, output: "The worst first.", media: ["a1-run-1-list.png"], script: [] };
     expect(buildPrompt(spec, { ...agent, carried: [carried] }, [], [], { filesDir: "/f" })).not.toContain("## The scripts of an earlier pass");
@@ -501,7 +513,7 @@ describe("resultIssues", () => {
 
   it("reads verify's runs by the evidence's id, its own only", () => {
     const raw = {
-      summary: [{ criterion: "verify", score: 10, summary: "" }],
+      summary: [{ criterion: "verify", summary: "" }],
       findings: [],
       context: [],
       verdicts: [],
@@ -521,25 +533,25 @@ describe("resultIssues", () => {
       ],
     });
     const raw = {
-      summary: [{ criterion: "verify", score: 10, summary: "" }],
+      summary: [{ criterion: "verify", summary: "" }],
       findings: [],
-      context: ["decision:asked", "decision:quoted", "decision:inside", "coverage:intent", "acceptance_criterion:sorted", "evidence:v"].map((item) => ({ item, criterion: "verify", score: 10, note: "" })),
+      context: ["decision:asked", "decision:quoted", "decision:inside", "coverage:intent", "acceptance_criterion:sorted", "evidence:v"].map((item) => ({ item, criterion: "verify", ok: true, note: "" })),
       verdicts: [],
       runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [], script: [] }],
       unconfirmed: ["decision:asked", "inside", "nope"],
     };
     const r = parseResult(raw, NO_CODE, ["verify"], m, [VERIFY_CRITERION]);
-    // Its score is dropped: the page shows it to confirm. A decision inside the intent needs no agreement: it stays verify's to score.
+    // Its check is dropped: the page shows it to confirm. A decision inside the intent needs no agreement: it stays verify's to check.
     expect(r.unconfirmed).toEqual(["asked"]);
     expect(r.context!.map((c) => c.item)).not.toContain("decision:asked");
     expect(r.context!.map((c) => c.item)).toContain("decision:inside");
     expect(resultIssues(r, ["verify"], m)).toEqual([]);
     // A departure that gives its evidence is verify's to judge.
-    expect(resultIssues({ ...r, unconfirmed: ["asked", "quoted"] }, ["verify"], m)).toEqual(["the decisions quoted give where the requester agreed: score them, low when the evidence does not say so"]);
+    expect(resultIssues({ ...r, unconfirmed: ["asked", "quoted"] }, ["verify"], m)).toEqual(["the decisions quoted give where the requester agreed: check them, ✗ when the evidence does not say so"]);
     expect(resultIssues({ ...r, runs: [] }, ["verify"], m)).toEqual([
       "no run for the evidence v",
-      "the evidence that proves acceptance_criterion:sorted did not pass: score it below 10",
-      "coverage:intent scores 10 while the evidence that proves acceptance_criterion:sorted did not pass",
+      "the evidence that proves acceptance_criterion:sorted did not pass: mark it ✗",
+      "coverage:intent is ✓ while the evidence that proves acceptance_criterion:sorted did not pass",
     ]);
   });
 

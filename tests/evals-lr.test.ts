@@ -6,7 +6,7 @@ import { Evals } from "../src/core/evals.ts";
 import { readPageData, writePage } from "../src/core/page.ts";
 import { latest, overall, verifyRuns } from "../src/core/scores.ts";
 import { reviewHTML } from "../web/review.ts";
-import { AT_FACTOR, atScore, fakeResult, featureRepo, MANIFEST, review } from "./helpers.ts";
+import { AT_FACTOR, atCheck, fakeResult, featureRepo, MANIFEST, review } from "./helpers.ts";
 import { repo, agents, analyze, lr, pass, fix, dispute, setRepo } from "./evals-shared.ts";
 
 describe("the evaluation of a branch", () => {
@@ -302,26 +302,26 @@ describe("the reviewers", () => {
 });
 
 describe("Verify", () => {
-  it("shows its latest pass, its screenshots kept, and raises its items below 10 as remarks", () => {
+  it("shows its latest pass, its screenshots kept, and raises its items ✗ as remarks", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     const e = analyze(evals);
-    const run = (score: number) => {
+    const run = (ok: boolean) => {
       evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
       const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
       mkdirSync(join(r!.checkout, ".lr-runs"), { recursive: true });
       writeFileSync(join(r!.checkout, ".lr-runs", "shot.png"), "png");
       const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
       const runs = result.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] }));
-      const context = result.context.map((c) => atScore(c, score));
-      evals.submit(e.id, r!.agent, JSON.stringify({ ...result, runs, context, summary: [{ criterion: "verify", score, summary: "Verdict." }] }));
+      const context = result.context.map((c) => atCheck(c, ok));
+      evals.submit(e.id, r!.agent, JSON.stringify({ ...result, runs, context, summary: [{ criterion: "verify", summary: "Verdict." }] }));
     };
-    run(7);
+    run(false);
     const first = evals.remarks(evals.get(e.id));
     expect(first.map((r) => [r.criterion, r.item, r.title, r.state])).toContainEqual(["verify", "coverage:intent", expect.any(String), "new"]);
     expect(first.every((r) => r.criterion === "verify" && r.blocking && r.harm === null)).toBe(true);
     evals.respond(e.id, first.map((r) => ({ remark: r.number, status: "fixed", text: "Done." })));
-    run(10);
+    run(true);
     const shown = latest(evals.get(e.id));
     expect(overall(shown).verify).toBe(10);
     // The evidence passed in the first pass on the same commit: the second keeps that run and its screenshot.

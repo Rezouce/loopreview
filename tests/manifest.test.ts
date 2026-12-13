@@ -325,16 +325,19 @@ describe("an evaluation with a manifest", () => {
     expect(verify).toContain("node a \"a\" [unchanged, decision]");
     expect(verify).toContain(join(evals.filesDir(e.id), "spec.txt"));
     expect(verify).toContain(`Its files (where How names the path on the left, use the copy on the right):\n  - run.sh → ${join(evals.filesDir(e.id), "run.sh")}`);
-    expect(verify).toContain("`context`: a score for each item of the owner's below");
+    // Verify checks each item (✓ or ✗); the other reviewers score theirs.
+    expect(verify).toContain("`context`: a check for each item of the owner's below, `ok` true (✓) or false (✗)");
+    expect(other).toContain("`context`: a score for each item of the owner's below");
     expect(verify).toContain("- `runs`: one entry per evidence item (t, e2):");
     expect(verify).not.toContain("requirements");
     // Architecture and Best approach read the decisions too.
     for (const item of ["decision:d1", "decision:order", "diagram:flow", "file:f1"]) expect(other).toContain(` → ${item}\n`);
     expect(other).toContain("- `runs` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
-    expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked evidence t." }]);
-    expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked coverage intent." }]);
-    expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked invariant i1." }]);
+    // A ✗ is kept as the score at 0.
+    expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked evidence t." }]);
+    expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked coverage intent." }]);
+    expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked invariant i1." }]);
     expect(notes.get("diagram:flow")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked diagram flow." }]);
     expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify", "approach"]);
     expect(done.agents[0]!.result!.runs).toEqual([
@@ -410,7 +413,7 @@ describe("an evaluation with a manifest", () => {
     const submitFailed = (p: { r: { agent: string }; prompt: string }, script: string[]) => {
       const result = fakeResult(p.prompt, ["verify"]);
       const failed = { evidence: "e1", result: "fail", output: "The list is empty.", media: [], script };
-      const context = result.context.map((c) => (c.item === "proof:c1" ? { ...c, score: 0, note: "The list is empty: nothing to see." } : c));
+      const context = result.context.map((c) => (c.item === "proof:c1" ? { ...c, ok: false, note: "The list is empty: nothing to see." } : c));
       return evals.submit(e.id, p.r.agent, JSON.stringify({ ...result, context, runs: [failed] }));
     };
     const scriptsOf = (prompt: string) => prompt.split("## The scripts of an earlier pass")[1]?.split("\n## ")[0] ?? "";
@@ -488,7 +491,7 @@ describe("an evaluation with a manifest", () => {
     expect(() => evals.submit(e.id, "a1", '{\n  "summary": [],\n  "parts": [1 2]\n}')).toThrow(/not valid: The JSON breaks at line 3, column 15: expected ',' or '\]'/);
   });
 
-  it("refuses a result that scores an item twice, leaves a low score unexplained, or writes what the page reader cannot follow", () => {
+  it("refuses a result that checks an item twice, leaves a ✗ unexplained, or writes what the page reader cannot follow", () => {
     repo = featureRepo();
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");
@@ -497,16 +500,16 @@ describe("an evaluation with a manifest", () => {
     const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
-    const twice = [...result.context, { ...result.context[0]!, score: 2 }];
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate verify scores for manifest items decision:d1/);
-    // A score below 10 says what keeps it from 10.
+    const twice = [...result.context, { ...result.context[0]!, ok: true }];
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate verify checks for manifest items decision:d1/);
+    // A ✗ says what fails.
     const mute = result.context.map((c) => ({ ...c, note: "" }));
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/verify scores below 10 without a note saying what keeps them from 10, for manifest items decision:d1, decision:order, coverage:intent/);
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", score: 9, summary: "" }] }))).toThrow(/the verify summary is empty, though verify is below 10: say what keeps it from 10/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/verify marks ✗ without a note saying what fails, for manifest items decision:d1, decision:order, coverage:intent/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", summary: "" }] }))).toThrow(/the verify summary is empty, though it is ✗: say what fails/);
     // What the page shows the user is short and plain, as the owner's sentences are.
     const unclear = result.context.map((c, i) => ({ ...c, note: i ? "Shown in web/what.ts." : "x".repeat(300) }));
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the verify note on decision:d1 is longer than 240 characters\n- the verify note on decision:order names a file/);
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", score: 9, summary: "Point two is not met, as #9 shows." }] }))).toThrow(/the verify summary names a number/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", summary: "Point two is not met, as #9 shows." }] }))).toThrow(/the verify summary names a number/);
     evals.submit(e.id, "a1", JSON.stringify(result));
   });
 
