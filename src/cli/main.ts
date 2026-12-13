@@ -6,7 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { ACCEPTED_UNPROVED, checkScore, DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { ACCEPTED_UNPROVED, checkScore, markText, DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { ruleText, verifyRuns, proofOf, contextNotes, itemOk, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
@@ -373,7 +373,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
   const groups = sortRemarks(shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
-    (r) => `| [${r.number}](${link(r.number)}) | ${isCheck(r) ? checkMark(r.score) : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+    (r) => `| [${r.number}](${link(r.number)}) | ${markText(r.criterion, r.score)} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Mark | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
@@ -434,7 +434,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   out(`Impact: ${impactLine(e, tip)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
-    out(`${isCheck(r) ? `     ${checkMark(r.score)}` : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
+    out(`${markText(r.criterion, r.score, (n) => `${bar(n)}/10`).padStart(isCheck(r) ? 6 : 0)}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /** What the owner does next: answer what the reviewer said last, else apply the fix. */
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;
@@ -1130,7 +1130,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else if (!list.length) io.out("No evaluation yet: run lr analyze or lr review.\n");
         else
           for (const s of list) {
-            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${isCheck({ criterion: c }) && v !== undefined ? checkMark(v) : v}`).join(", ");
+            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${v === undefined ? v : markText(c, v)}`).join(", ");
             io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}  ${s.open} open ${s.open === 1 ? "remark" : "remarks"}\n`);
           }
         return 0;

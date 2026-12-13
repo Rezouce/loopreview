@@ -64,6 +64,9 @@ export const checkMark = (score: number) => (isCheckOk(score) ? "✓" : "✗");
 /** Whether a score is verify's: a check (✓ or ✗), never a number to show. */
 export const isCheck = (x: { criterion: CriterionId }) => x.criterion === VERIFY;
 
+/** A criterion's mark as text: verify's ✓ or ✗, a reviewer's score as `score` writes it (the number, by default). */
+export const markText = (criterion: CriterionId, value: number, score: (n: number) => string = String) => (isCheck({ criterion }) ? checkMark(value) : score(value));
+
 /** Where verify saves what it makes in its checkout: screenshots, and the scripts the next pass runs again. */
 export const RUNS_DIR = ".lr-runs";
 

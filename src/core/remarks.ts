@@ -5,8 +5,7 @@
 import {
   VERIFY,
   isCheckOk,
-  checkMark,
-  isCheck,
+  markText,
   isClosed,
   isOpen,
   STATE_LABEL,
@@ -28,7 +27,7 @@ import { blocksBy, ruleOf } from "./scores.ts";
 export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === VERIFY);
 
 export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) =>
-  `${r.number} [${r.criterion} ${isCheck(r) ? checkMark(r.score) : `${r.score}/10`}] ${r.title} (${remarkWhere(r)})`;
+  `${r.number} [${r.criterion} ${markText(r.criterion, r.score, (n) => `${n}/10`)}] ${r.title} (${remarkWhere(r)})`;
 
 
 /**
@@ -198,9 +197,9 @@ export const isUserAccepted = (r: Pick<Remark, "state" | "ruling">) => r.state =
 /**
  * Verify's items the user accepted as they are: a dispute verify refused, that the user settled in
  * the owner's favour, and still in force: the latest remark on the item. Once the item changes and
- * fails again, its new remark ends the acceptance. Each with the remark the user settled.
+ * fails again, its new remark ends the acceptance.
  */
-export const userAcceptedItems = (remarks: Remark[]): Map<string, Remark> => new Map([...latestOnItems(remarks)].filter(([, r]) => isUserAccepted(r)));
+export const userAcceptedItems = (remarks: Remark[]): Set<string> => new Set([...latestOnItems(remarks)].filter(([, r]) => isUserAccepted(r)).map(([item]) => item));
 
 /** The latest verify remark on each item: the one that says where the item stands. */
 export function latestOnItems(remarks: Remark[]): Map<string, Remark> {
