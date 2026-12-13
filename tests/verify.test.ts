@@ -131,7 +131,24 @@ describe("lr verify", () => {
     const shown = (await lr("show")).out;
     expect(shown).toContain(`\n     ✗  Human proof: f of 2 gives 4 [remark ${proof.number}, new]\n        No screenshot shows it.\n`);
     expect(shown).toContain(`\n     ✗  ${`${proof.number}.`.padEnd(4)} [Verify] Human proof: f of 2 gives 4`);
-    expect((await lr("show", "--markdown")).out).toMatch(new RegExp(`\\| \\[${proof.number}\\]\\([^)]+\\) \\| ✗ \\|`));
+    const table = (await lr("show", "--markdown")).out;
+    expect(table).toMatch(new RegExp(`\\| \\[${proof.number}\\]\\([^)]+\\) \\| ✗ \\|`));
+    // So is a remark on an acceptance criterion, not only on a human proof.
+    const criterion = remarks.find((x) => x.item === "acceptance_criterion:doubles")!;
+    expect(table).toMatch(new RegExp(`\\| \\[${criterion.number}\\]\\([^)]+\\) \\| ✗ \\| Verify \\|`));
+    expect((await lr("list")).out).toMatch(/\(verify ✗\)/);
+  });
+
+  it("shows verify ✓, never 10, once every item it checks holds", async () => {
+    setUp();
+    await analyze();
+    const r = await lr("verify", "--agent", "claude:opus@high");
+    await submit(agentOf(r.out), checked(promptOf(r.out), true));
+    const shown = (await lr("show")).out;
+    expect(shown).toMatch(/\nVerify: ✓ \(pass a1 at [0-9a-f]{10}\)\n/);
+    expect(shown).toContain("\n     ✓  Human proof: f of 2 gives 4\n");
+    expect((await lr("list")).out).toMatch(/\(verify ✓\)/);
+    expect((await lr("show", "--markdown")).out).not.toMatch(/\| 10 \|/);
   });
 
   it("judges each answer of the owner in the next pass: a fix holds or not, a dispute is agreed or not", async () => {
@@ -160,7 +177,10 @@ describe("lr verify", () => {
     // The first fix holds, the second does not; the first dispute is agreed, the others are not.
     const verdict = (n: number, state: string) =>
       state === "fixed, to verify" ? (n === remarks[0]!.number ? "fixed" : "not_fixed") : n === remarks[2]!.number ? "agree" : "disagree";
-    const result = checked(prompt, false, verdict);
+    const failing = checked(prompt, false, verdict);
+    // The items of the remarks it closes hold now: ✓.
+    const closed = new Set([remarks[0]!.item, remarks[2]!.item]);
+    const result = { ...failing, context: failing.context.map((c) => (closed.has(c.item) ? atCheck(c, true) : c)) };
     await submit(agentOf(second.out), result);
     const after = new Evals(repo.dir).remarks(new Evals(repo.dir).get(1));
     const stateOf = (n: number) => after.find((x) => x.number === n)!.state;

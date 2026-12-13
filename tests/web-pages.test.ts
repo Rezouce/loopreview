@@ -263,13 +263,11 @@ describe("the Analysis tab", () => {
     expect(html).toMatch(/Criteria cover it<\/span><span class="sc[^"]*"[^>]*>✗<\/span><\/span>/);
     expect(html).toContain('<div class="vnote">Nothing checks a too long comment. Add a criterion.</div>');
     expect(html.match(/class="vnote"/g)).toHaveLength(3);
+    // An evidence item's head names both marks: verify's check of it, then the result of its run.
+    expect(html).toMatch(/<span class="mut">Verify<\/span><span class="sc s tip"[^>]*>✗<\/span><span class="mut">Run<\/span><span class="tag bad">✗ failed<\/span>/);
     // And under a decision that does not hold.
     const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 0, note: "Nothing shows product agreed. Link the ticket." } : c)) };
     expect(analysisHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
-    // Verify checks a decision and another criterion scores it: each mark in sight, each note says which one wrote it.
-    const two = { ...weak, context: [...weak.context!, { item: "decision:order", criterion: "architecture", score: 7, note: "The order belongs to the query." }] };
-    const architect = { id: "a2", runner: "claude", model: null, criteria: ["architecture"], status: "done", result: two };
-    expect(analysisHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: weak }, architect] }), new Map())).toContain('<div class="vnote"><b>verify</b>: Nothing shows product agreed. Link the ticket.<br><b>architecture</b>: The order belongs to the query.</div>');
     // And under an invariant that does not hold, before why it must.
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 0, note: "A signed-out reader gets a login page." } : c)) };
     expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);

@@ -7,11 +7,11 @@ import { hasAnalysis, isCheckOk, scriptShownName, VERIFY } from "../src/core/mod
 import { checkBadge, checkTag, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
-import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
+import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, overall, latest } from "../src/core/scores.ts";
 import { lastResponse, waitingFor } from "../src/core/remarks.ts";
-import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
+import { item, itemCheck, itemOk, mediaFile, mediaPair, ownerExtrasHTML, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
-import { critName, flash } from "./util.ts";
+import { flash } from "./util.ts";
 import { impactCard } from "./impact.ts";
 
 /** Verify's verdict on the latest analysis and commits: not run, at work, or its latest pass's check (✓ or ✗) with its reason on hover. */
@@ -27,14 +27,11 @@ function verdict(all: Evaluation): string {
 
 const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${lines(text)}</div></div>`;
 
-/** On a ✗ or below 10, the notes say what to fix: they are read on the page, not on hover, each with the criterion that wrote it when several judge the item (a decision). */
+/** On a ✗, verify's notes say what to fix: they are read on the page, not on hover. */
 function lowNote(v: ManifestView, key: string): string {
   const notes = v.notes.get(key) ?? [];
-  const score = lowestScore(notes);
-  const several = new Set(notes.map((n) => n.criterion)).size > 1;
-  const why = score !== null && score < MAX_SCORE ? notes.filter((n) => n.note) : [];
-  const said = (n: (typeof notes)[number]) => `${several ? `<b>${esc(critName(n.criterion))}</b>: ` : ""}${rich(n.note)}`;
-  return why.length ? `<div class="vnote">${why.map(said).join("<br>")}</div>` : "";
+  const why = itemOk(notes) === false ? notes.filter((n) => n.note) : [];
+  return why.length ? `<div class="vnote">${why.map((n) => rich(n.note)).join("<br>")}</div>` : "";
 }
 
 /** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
@@ -45,7 +42,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const link = intent?.link ? (/^https?:\/\//.test(intent.link) ? `<a href="${esc(intent.link)}" target="_blank" rel="noopener">${esc(intent.link)}</a>` : `<span class="mono">${esc(intent.link)}</span>`) : "";
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
-  const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
+  const covered = coverage.length ? `<span class="jobv"><span class="mut">Criteria cover it</span>${itemCheck(coverage)}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${hasAnalysis(e) ? verdict(e) : ""}</div>
     ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">${hasAnalysis(e) ? "The owner did not say what was asked." : "No analysis of this branch yet: the reviewers judge the changes against the base alone. Write a manifest (<code>lr help manifest</code>) and record it with <code>lr analyze --manifest</code>: this tab then shows what was asked and how to check it."}</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
@@ -107,9 +104,9 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
   return `<section class="card"><div class="sect">Invariants</div>${body}</section>`;
 }
 
-/** The decisions: each choice with why, those that depart from the intent marked; verify scores whether each holds. */
+/** The decisions: each choice with why, those that depart from the intent marked; verify checks whether each holds. */
 function decisionsCard(m: Manifest, v: ManifestView, shown: Evaluation): string {
-  // A departure that rests on an agreement verify could not check waits for the user: it is not scored.
+  // A departure that rests on an agreement verify could not check waits for the user: verify does not check it.
   const toConfirm = unconfirmed(shown);
   const body = m.decisions.length
     ? m.decisions
@@ -127,7 +124,7 @@ function evidenceHTML(m: Manifest, x: ManifestEvidence, v: ManifestView, s: RunS
   const notes = v.notes.get(`evidence:${x.id}`) ?? [];
   const run = s.runs.get(x.id);
   const proves = provedTexts(m, x);
-  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${scoreBadge(notes)}${runTag(run, s)}<span class="mut">Expects</span><b>${rich(x.expect)}</b></div>
+  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${notes.length ? `<span class="mut">Verify</span>${itemCheck(notes)}<span class="mut">Run</span>` : ""}${runTag(run, s)}<span class="mut">Expects</span><b>${rich(x.expect)}</b></div>
     ${lowNote(v, `evidence:${x.id}`)}
     <div class="look"><span class="lk">Proves</span><span>${proves.map(rich).join("<br>")}</span></div>
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>

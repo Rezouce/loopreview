@@ -41,7 +41,7 @@ import {
   safeFileName,
   storedScriptName,
 } from "./model.ts";
-import { contextItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
+import { verifyItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
 import { validateResponses } from "./responses.ts";
 import { askedRemarks, deriveRemarks, refusedAnswer, remarksToJudge, waitingFor } from "./remarks.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
@@ -848,7 +848,7 @@ lr help manifest gives the format, with an example.`);
     const asked = askedRemarks(deriveRemarks(e, this.events(id), a.seen), a);
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), this.code(a, checkout), a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
+      result = parseResult(extractJson(text), this.code(a, checkout), a.criteria, briefed.manifest ?? null, asked);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
@@ -856,13 +856,12 @@ lr help manifest gives the format, with an example.`);
     const own = result.runs ?? [];
     const carried = (a.carried ?? []).filter((c) => !own.some((r) => r.evidence === c.evidence));
     if (carried.length) result = { ...result, runs: [...own, ...carried] };
-    const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
+    const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, asked);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs, carried) };
-    // Verify's remarks keep the title and the words their item had in the analysis it judged.
-    const titles = new Map((briefed.manifest ? contextItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
-    const m = briefed.manifest;
-    if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item), definition: m ? itemDefinition(m, c.item) : undefined } : c)) };
+    // Verify's remarks keep the title their item had in the analysis it judged.
+    const titles = new Map((briefed.manifest ? verifyItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
+    if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item) } : c)) };
     const run: AgentRun = { status: "done", submittedAt: new Date().toISOString(), result };
     try {
       writeJson(this.agentFile(id, agent), run, true);

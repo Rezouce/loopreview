@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals, STORED_NAME } from "../src/core/evals.ts";
-import { contextItems, validateManifest } from "../src/core/manifest.ts";
+import { validateManifest, verifyItems } from "../src/core/manifest.ts";
 import { validateResponses } from "../src/core/responses.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
-import { VERIFY_CRITERION, DEFAULT_CRITERIA, scriptShownName, storedScriptName } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, scriptShownName, storedScriptName } from "../src/core/model.ts";
 import { contextNotes, proofOf } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, NO_CODE, review, type Repo } from "./helpers.ts";
 
@@ -55,7 +55,8 @@ describe("validateManifest", () => {
     expect(m!.evidence[1]).toEqual({ id: "e2", proves: ["c2"], how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6", shows: "A screenshot of the list", files: [] });
     expect(m!.diagrams[0]!.nodes[0]).toMatchObject({ id: "a", label: "a", status: "unchanged", type: "decision", initial: false });
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
-    expect(contextItems(m!).map((x) => x.item)).toEqual([
+    // Verify checks every item but the diagrams and the files, which the agents read as context.
+    expect(verifyItems(m!).map((x) => x.item)).toEqual([
       "decision:d1",
       "decision:order",
       "coverage:intent",
@@ -66,8 +67,6 @@ describe("validateManifest", () => {
       "proof:c2",
       "evidence:t",
       "evidence:e2",
-      "diagram:flow",
-      "file:f1",
     ]);
     // Empty lists of invariants and decisions say nothing must keep working and the change does what was asked, as asked.
     const one = validateManifest(ONE).manifest!;
@@ -124,20 +123,6 @@ describe("validateManifest", () => {
       "deviations unknown field",
       "verifications unknown field",
       "notes unknown field",
-    ]);
-    expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["file:f1"]);
-    expect(contextItems(validateManifest(full).manifest!, { criteria: ["architecture"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["decision:d1", "decision:order", "diagram:flow", "file:f1"]);
-    expect(contextItems(validateManifest(full).manifest!, { criteria: ["verify"], defs: [...DEFAULT_CRITERIA, VERIFY_CRITERION] }).map((x) => x.item)).toEqual([
-      "decision:d1",
-      "decision:order",
-      "coverage:intent",
-      "acceptance_criterion:double",
-      "acceptance_criterion:c2",
-      "invariant:i1",
-      "proof:double",
-      "proof:c2",
-      "evidence:t",
-      "evidence:e2",
     ]);
   });
 
@@ -293,7 +278,7 @@ describe("an evaluation with a manifest", () => {
   let repo: Repo;
   afterEach(() => repo?.cleanup());
 
-  it("copies its files, takes the request as intent, shows it to the agents and keeps their scores of its items", async () => {
+  it("copies its files, takes the request as intent, shows it to the agents and keeps verify's checks of its items", async () => {
     repo = featureRepo();
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");
@@ -325,21 +310,20 @@ describe("an evaluation with a manifest", () => {
     expect(verify).toContain("node a \"a\" [unchanged, decision]");
     expect(verify).toContain(join(evals.filesDir(e.id), "spec.txt"));
     expect(verify).toContain(`Its files (where How names the path on the left, use the copy on the right):\n  - run.sh → ${join(evals.filesDir(e.id), "run.sh")}`);
-    // Verify checks each item (✓ or ✗); the other reviewers score theirs.
+    // Verify checks each item (✓ or ✗); the other reviewers read the manifest and check none of it.
     expect(verify).toContain("`context`: a check for each item of the owner's below, `ok` true (✓) or false (✗)");
-    expect(other).toContain("`context`: a score for each item of the owner's below");
+    expect(other).not.toContain("- `context`:");
     expect(verify).toContain("- `runs`: one entry per evidence item (t, e2):");
     expect(verify).not.toContain("requirements");
-    // Architecture and Best approach read the decisions too.
-    for (const item of ["decision:d1", "decision:order", "diagram:flow", "file:f1"]) expect(other).toContain(` → ${item}\n`);
+    for (const item of ["decision:d1", "diagram:flow", "file:f1"]) expect(other).not.toContain(` → ${item}\n`);
     expect(other).toContain("- `runs` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
     // A ✗ is kept as the score at 0.
     expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked evidence t." }]);
     expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked coverage intent." }]);
     expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "verify", score: 0, note: "Checked invariant i1." }]);
-    expect(notes.get("diagram:flow")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked diagram flow." }]);
-    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify", "approach"]);
+    expect(notes.get("diagram:flow")).toBeUndefined();
+    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify"]);
     expect(done.agents[0]!.result!.runs).toEqual([
       { evidence: "t", result: "pass", output: "Ran t.", media: [], script: [] },
       { evidence: "e2", result: "pass", output: "Ran e2.", media: [], script: [] },
@@ -525,9 +509,9 @@ describe("an evaluation with a manifest", () => {
 });
 
 describe("prompt without a manifest", () => {
-  it("asks for an empty context and keeps only known items when reading the answer", () => {
+  it("asks a reviewer for no context and reads none from its answer: it judges the code, not the manifest", () => {
     const spec = { id: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
-    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0 }, [])).toContain("`context`: an empty list");
+    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0 }, [])).not.toContain("- `context`:");
     const m = validateManifest({ ...ONE, files: [{ id: "x", path: "t.txt" }] }).manifest!;
     const r = parseResult(
       {
@@ -539,9 +523,8 @@ describe("prompt without a manifest", () => {
       NO_CODE,
       ["bugs"],
       m,
-      DEFAULT_CRITERIA,
     );
-    expect(r.context).toEqual([{ item: "file:x", criterion: "bugs", score: 3, note: "false" }]);
+    expect(r.context).toEqual([]);
     // Only verify runs the evidence.
     expect(r.runs).toEqual([]);
   });

@@ -21,7 +21,7 @@ and stops: how many passes run, and when to stop, is the request's call, not lr'
 | `lr split`   | Groups the branch's changes into pull requests, each reviewable and mergeable on its own.                   |
 
 None of them needs another first, except verify, which judges an analysis. A reviewer hands in its
-result with `lr submit`, which checks it: a score below 10 or a ✗ says what is wrong, a sentence
+result with `lr submit`, which checks it: a summary below 10 or a ✗ says what is wrong, a sentence
 has at most 25 words, and no file name, id or number.
 
 ## Impact
@@ -119,8 +119,6 @@ The file's name is the criterion's id (`docs.md` is `docs`):
 ---
 name: Documented
 question: Is the change documented where users look?
-# The manifest items it scores: decision, coverage, acceptance_criterion, invariant, evidence, diagram, file.
-judges: decision, file
 blocks: breaks, misleads
 reach: normal, maintainer
 order: 8
@@ -130,8 +128,7 @@ Read the README and the help of every command the change touches…
 ```
 
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
-look at and how to score; `judges` says which items of the owner's manifest an agent on it
-scores; `blocks` and `reach` say which findings on it block the change. A reviewer gives no
+look at; `blocks` and `reach` say which findings on it block the change. A reviewer gives no
 score to a finding: it says what the problem does to who meets it (its harm: `breaks`,
 `misleads`, `slows` or `polish`) and who meets it (its reach: `normal` users, the
 `maintainer` only, or a `rare` case). A finding blocks when its harm is in `blocks` and its reach
@@ -145,10 +142,11 @@ performance, what breaks or slows users; on UX, what breaks or misleads users. E
 (by name otherwise). Each evaluation keeps the criteria it
 was analysed or reviewed with. Verify is not one of them: `verify.md` is refused.
 
-Every score below 10 says what keeps it from 10, and every ✗ of verify what fails, precisely
-enough for the owner to fix it: `lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
-name, id or evaluation number, and a note below 10 that says only what keeps it from 10 and what
-to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id or a number.
+Every criterion's summary below 10 says what keeps it from 10, and every ✗ of verify what fails,
+precisely enough for the owner to fix it: `lr submit` refuses a result that does not. On the
+page, a ✗ shows the reason on hover. What a reviewer writes is read at first reading: short
+sentences in plain words, no file name, id or evaluation number, and a note on a ✗ that says
+only what fails and what to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id or a number.
 
 ## Answering remarks
 
@@ -267,10 +265,9 @@ lr help manifest                             # the format, with an example
 ```
 
 The files it points at must be in the repository or in the manifest's folder; they are copied
-next to the page. The agents read the manifest as a claim to check against the code. Each agent
-scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
-evidence go to "Verify"; the decisions also to "Architecture" and "Best approach", and the
-diagrams to them alone; the documents to all.
+next to the page. The agents read the manifest as a claim to check against the code. Verify checks
+the acceptance criteria, the invariants, the decisions and the evidence, each ✓ or ✗; the
+reviewers read it all, diagrams and documents included, to judge the code, and check none of it.
 
 Without a manifest, `lr review` still runs a reviewer, which judges the changes against the base
 alone.
@@ -423,7 +420,7 @@ takes any id.
   again. It gets no remark of another criterion and no closed remark. It has two tasks, in order:
   a verdict on each of these remarks, then a fresh hunt over the whole change.
 - It writes its result as JSON, following the schema in its prompt: a summary per criterion, the
-  problems it found, and a score per manifest item. A problem gives its locations, its harm and its
+  problems it found, and its verdicts on its open remarks. A problem gives its locations, its harm and its
   reach; lr derives its score, and the criterion's from the worst one. A fix it does not accept gives where the problem still is.
   `lr submit` refuses a result that misses a criterion, an item or a verdict, has a location it
   cannot read (a line number that is no whole number from 1, no side or role, a path the commit of

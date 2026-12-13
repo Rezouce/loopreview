@@ -88,10 +88,14 @@ export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr
       One pass of verify on the branch's analysis: does the change do what was asked? It runs the
       evidence, makes each acceptance criterion's human proof (what a reader sees on the page),
       checks that the acceptance criteria cover the request and judges the decisions, each item
-      ✓ or ✗, with no score; it does not judge the code. A ✗ opens a remark to fix. It writes verify's brief: the analysis, verify's earlier remarks
+      ✓ or ✗, with no score; it does not judge the code. A ✗ opens a remark to fix, unless one is
+      open on that item already. It writes verify's brief: the analysis, verify's earlier remarks
       with their states, and the owner's answers (lr respond), each to judge. Evidence that passed
       in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
       branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
+      To align a branch, ask your agent to "align" it: the loopreview skill runs lr analyze and
+      lr impact, then lr verify again after each set of fixes, until a pass leaves no verify
+      remark open.
         --agent    verify's agent; by default the user's (lr config verify)
         --pr       a GitHub pull request, by its number or link, that lr analyze --pr analysed: its
                    head is fetched into the branch lr/pr-N, unless one of your branches evaluated
@@ -449,7 +453,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       const notes = contextNotes(shown);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
       for (const t of e.manifest ? verifyItems(e.manifest) : []) {
-        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === VERIFY);
+        const v = notes.get(t.item) ?? [];
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
         const kind = itemKind(t.item);
         const id = t.item.slice(kind.length + 1);
@@ -1067,7 +1071,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else
           io.out(
             `${set.from ? `From ${set.from}` : "LoopReview's own (lr criteria init writes them out, to change them)"}:\n` +
-              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")}; blocks: ${ruleText(c.blocks)})` : ` (blocks: ${ruleText(c.blocks)})`}\n`).join(""),
+              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question} (blocks: ${ruleText(c.blocks)})\n`).join(""),
           );
         return 0;
       }
@@ -1120,7 +1124,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else if (!list.length) io.out("No evaluation yet: run lr analyze or lr review.\n");
         else
           for (const s of list) {
-            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${v}`).join(", ");
+            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${c === VERIFY && v !== undefined ? checkMark(v) : v}`).join(", ");
             io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}  ${s.open} open ${s.open === 1 ? "remark" : "remarks"}\n`);
           }
         return 0;

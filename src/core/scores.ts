@@ -1,9 +1,9 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isOpen, type Agent, type BlockRule, type Harm, type Reach, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
+import { MAX_SCORE, VERIFY, DEFAULT_BLOCKS, HARMS, REACHES, isOpen, type Agent, type BlockRule, type Harm, type Reach, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
-export const MAX_SCORE = 10;
+export { MAX_SCORE } from "./model.ts";
 /** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's rule. */
 export const GOOD_SCORE = 8;
 

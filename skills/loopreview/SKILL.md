@@ -17,8 +17,8 @@ loops it asks for, with its stop condition.
   score: each item is ✓ or ✗, and each ✗ is a remark that blocks. Its verdict is ✓ when every
   item is. It does not judge the code. It needs an analysis.
 - **review** (`lr review`, or `lr brief` for several reviewers at once): an agent reports the
-  problems it finds on the criteria it is given (tests, performance, bugs…), each scored from 0
-  to 9 with the code it is about. It needs no analysis; with one, the reviewer reads it.
+  problems it finds on the criteria it is given (tests, performance, bugs…), each with what it
+  does and who meets it, from which lr derives a score from 3 to 9, and the code it is about. It needs no analysis; with one, the reviewer reads it.
 - **impact** (`lr impact`): an agent rates how much care the change needs, on three axes, each
   low, medium or high, with why and the code it is based on: **blast radius** (how far a fault
   can reach), **behavioral complexity** (how hard the change is to get right, not how many lines
@@ -125,7 +125,7 @@ questions, for a user who has not seen the code:
   trade-off accepted for a first version, something kept as is. `what` says it in one sentence;
   `why` gives the reason the reviewer will weigh. A decision that departs from the request (it
   asked otherwise, or the change does more) has `departs: true`: declare every one, verify
-  finds the undeclared ones and scores them low. When a departure's reason is that the user
+  finds the undeclared ones and marks them ✗. When a departure's reason is that the user
   agreed, give where in `agreed` (a link, their words): without it, verify leaves it for the
   user to confirm.
 - `evidence`: what proves it works. Each item names in `proves` the ids of the criteria and
@@ -162,8 +162,8 @@ How to write a sentence the user understands (`lr analyze` refuses what breaks t
 When the change cannot meet the request as asked, say so in a departing decision rather than
 stretch the request: the request stays what was asked.
 
-Write only what is true: the agents check every item against the code, and a false claim scores
-low. Paths in the manifest are relative to the manifest file, and may only point inside the
+Write only what is true: the agents check every item against the code, and a false claim is
+a ✗. Paths in the manifest are relative to the manifest file, and may only point inside the
 repository or the manifest's folder.
 
 ### Record it and send the page's link

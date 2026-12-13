@@ -74,4 +74,13 @@ describe("lr install-skills", () => {
     // Codex cuts a skill's description after 1024 characters.
     expect(description.length).toBeLessThanOrEqual(1024);
   });
+
+  it("ships a skill that turns align into analyze, impact, then verify until no verify remark is open, whatever its verdict", () => {
+    const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
+    const row = skill.split("\n").find((l) => l.startsWith('| "aligne ma branche"')) ?? "";
+    expect(row).toContain("| analyze, impact, then verify in a loop until a pass leaves no verify remark open, answering verify's remarks between passes |");
+    // The loop stops on the remarks, not on verify's verdict: a dispute accepted closes a remark.
+    expect(skill).toMatch(/"Align" carries its own condition: verify loops until a pass leaves none of its remarks\s+open/);
+    expect(skill).toMatch(/1\. \*\*Check its condition\*\* with `lr show`: verify's open remarks/);
+  });
 });

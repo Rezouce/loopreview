@@ -1,12 +1,11 @@
-// The manifest on the Analysis tab: what the owner provided besides the code, each item with the
-// scores the agents gave it.
+// The manifest on the Analysis tab: what the owner provided besides the code, each item with
+// verify's check of it.
 
-import { isCheck, isCheckOk, type Manifest } from "../src/core/model.ts";
+import { isCheckOk, type Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
-import { GOOD_SCORE, lowestScore, type Note } from "../src/core/scores.ts";
+import { lowestScore, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
-import { badge, checkBadge, esc, lines, rich } from "../src/core/html.ts";
-import { critName } from "./util.ts";
+import { checkBadge, esc, lines, rich } from "../src/core/html.ts";
 
 export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
 
@@ -17,33 +16,24 @@ export interface ManifestView {
   open: Map<string, boolean>;
 }
 
-/** What the agents said of an item, for the hover of its score: each criterion's score and why it is not 10. */
-export function notesTip(list: Note[]): string {
-  // The badge already shows the score: one reason needs nothing more.
-  if (list.length === 1) return list[0]!.note;
-  return [...list]
-    .filter((n) => n.note)
-    .sort((a, b) => a.score - b.score)
-    .map((n) => `${critName(n.criterion)}: ${n.note}`)
-    .join("\n");
+/** Whether verify found the item to hold: ✓ only when every check of it is ✓; null before verify checked it. */
+export const itemOk = (list: Note[]): boolean | null => {
+  const lowest = lowestScore(list);
+  return lowest === null ? null : isCheckOk(lowest);
+};
+
+/** Verify's check of an item, ✓ or ✗, its reasons on hover; nothing before verify checked it. */
+export function itemCheck(list: Note[]): string {
+  const ok = itemOk(list);
+  return ok === null ? "" : checkBadge(ok, "s", list.map((n) => n.note).filter(Boolean).join("\n"));
 }
 
-/** An item's marks, with their reasons on hover: verify's check (✓ or ✗), then the lowest score the reviewers gave; nothing before an agent judged it. */
-export function scoreBadge(list: Note[]): string {
-  const checks = list.filter(isCheck);
-  const scores = list.filter((n) => !isCheck(n));
-  const check = lowestScore(checks);
-  const score = lowestScore(scores);
-  return (check === null ? "" : checkBadge(isCheckOk(check), "s", notesTip(checks))) + (score === null ? "" : badge(score, "s", notesTip(scores)));
-}
-
-/** One item: its score (none before an agent scored it, the reasons on hover), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
+/** One item: verify's check (none before verify checked it, the reasons on hover), its title, and its body, folded unless it is ✗. `lead` goes before the check (a change's kind). */
 export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
   const list = v.notes.get(key) ?? [];
-  const score = lowestScore(list);
-  const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
+  const open = v.open.get(key) ?? itemOk(list) === false;
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${scoreBadge(list)}<b>${rich(title)}</b>${tags}</summary>
+    <summary>${lead}${itemCheck(list)}<b>${rich(title)}</b>${tags}</summary>
     <div class="mbody">${body}</div></details>`;
 }
 

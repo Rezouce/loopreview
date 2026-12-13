@@ -17,10 +17,8 @@ export interface Criterion {
   name: string;
   /** The question the agent answers, shown in the UI too. */
   question: string;
-  /** What the agent looks at and how it scores. */
+  /** What the agent looks at and how it rates what it finds. */
   guide: string;
-  /** The kinds of manifest items an agent on this criterion scores (the evidence, the decisions…). */
-  judges: ContextKind[];
   /** Which findings block the change, from the facts the reviewer gives; the others are nitpicks the owner may leave. */
   blocks: BlockRule;
 }
@@ -53,12 +51,14 @@ export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "in
 /** Whether a verify item is a criterion's human proof: what a reader sees on the page, shown or missing. */
 export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
 
+export const MAX_SCORE = 10;
+
 /**
  * Verify checks, it does not score: each of its items holds (✓) or not (✗), and so does its
  * verdict. lr keeps a check as the score at either end, so that verify sorts and colours with the reviewers.
  */
-export const checkScore = (ok: boolean) => (ok ? 10 : 0);
-export const isCheckOk = (score: number) => score >= 10;
+export const checkScore = (ok: boolean) => (ok ? MAX_SCORE : 0);
+export const isCheckOk = (score: number) => score >= MAX_SCORE;
 export const checkMark = (score: number) => (isCheckOk(score) ? "✓" : "✗");
 
 /** Whether a score is verify's: a check (✓ or ✗), never a number to show. */
@@ -92,7 +92,6 @@ export const scriptShownName = (stored: string) => {
 export const VERIFY_CRITERION: Criterion = {
   id: VERIFY,
   name: "Verify",
-  judges: [...VERIFY_KINDS],
   blocks: EVERY_FINDING,
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
@@ -113,7 +112,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "quality",
     name: "Code quality",
-    judges: ["file"],
     blocks: FOR_MAINTAINERS,
     question: "Is the changed code easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, file by file.
@@ -130,7 +128,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "architecture",
     name: "Architecture",
-    judges: ["decision", "diagram", "file"],
     blocks: FOR_MAINTAINERS,
     question: "Does the code sit in the right place, with dependencies in the right direction?",
     guide: `Judge where the change puts things, and what depends on what.
@@ -144,7 +141,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "approach",
     name: "Best approach",
-    judges: ["decision", "diagram", "file"],
     blocks: FOR_MAINTAINERS,
     question: "Could a simpler way reach the same result?",
     guide: `Ask whether a simpler or more robust way reaches the same result.
@@ -156,7 +152,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "bugs",
     name: "No new bugs",
-    judges: ["file"],
     blocks: AT_ANY_REACH,
     question: "Does the new code misbehave for some input or failure?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
@@ -170,7 +165,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "regressions",
     name: "No regressions",
-    judges: ["file"],
     blocks: AT_ANY_REACH,
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
@@ -185,7 +179,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
-    judges: ["file"],
     blocks: AT_ANY_REACH,
     question: "Would a test fail if someone broke this change?",
     guide: `Judge the tests, not the code: would they catch this change breaking? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
@@ -199,7 +192,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "security",
     name: "Security",
-    judges: ["file"],
     blocks: EVERY_FINDING,
     question: "Does the change open a security, privacy or supply-chain risk?",
     guide: `Look at every place where data the code does not control comes in or goes out.
@@ -212,7 +204,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "performance",
     name: "Performance",
-    judges: ["file"],
     blocks: { harms: ["breaks", "slows"], reaches: ["normal"] },
     question: "Does the change stay fast and light at realistic sizes?",
     guide: `Find what the change puts on a path that runs often or on large data, and measure it.
@@ -225,7 +216,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "ux",
     name: "UX and accessibility",
-    judges: ["file"],
     blocks: DEFAULT_BLOCKS,
     question: "Can every user understand and use what the change shows them, errors included?",
     guide: `Use what the change shows to people: a screen, a command's output, a message.
@@ -238,7 +228,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "docs",
     name: "Docs in sync",
-    judges: ["file"],
     blocks: FOR_MAINTAINERS,
     question: "Do the docs still describe what the code does?",
     guide: `Compare what the docs say with what the code now does.
@@ -634,11 +623,11 @@ export interface Manifest {
   language: string;
 }
 
-/** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
+/** The kinds of manifest items, as `<kind>:<id>`: verify checks all but the diagrams and the files. */
 export const CONTEXT_KINDS = [...VERIFY_KINDS, "diagram", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
-/** An agent's score of a manifest item: a decision that holds, evidence that passes… */
+/** Verify's check of a manifest item (a decision that holds, evidence that passes…), kept as a score at either end. */
 export interface ContextScore {
   item: string;
   criterion: CriterionId;
@@ -646,8 +635,6 @@ export interface ContextScore {
   note: string;
   /** The item's title in the analysis the pass judged, kept for verify's remarks. */
   title?: string;
-  /** What the item said in that analysis, as lr keeps it: a dispute accepted on it holds while it says the same. */
-  definition?: string;
 }
 
 /**

@@ -4,8 +4,6 @@
 import type {
   ChangeStatus,
   ContextKind,
-  Criterion,
-  CriterionId,
   DiagramEdge,
   DiagramKind,
   DiagramNode,
@@ -228,12 +226,6 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
 
 export const itemKind = (item: string) => item.split(":")[0] as ContextKind;
 
-/** Which of an agent's criteria judge this item: those whose file lists its kind (judges: decision, file…). */
-export function judgingCriteria(item: string, criteria: CriterionId[], defs: Criterion[]): CriterionId[] {
-  const kind = itemKind(item);
-  return criteria.filter((c) => defs.find((d) => d.id === c)?.judges.includes(kind));
-}
-
 export const formatIssues = (issues: ManifestIssue[]) => issues.map((i) => `  - ${i.path || "(root)"}: ${i.message}`).join("\n");
 
 /** The acceptance criteria then the invariants, each with its item: what evidence proves. */
@@ -252,8 +244,8 @@ export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.ev
 export const showingFor = (m: Manifest, id: string): ManifestEvidence[] => evidenceFor(m, id).filter((x) => x.shows);
 
 /**
- * What verify scores: each decision, whether the criteria cover the intent, each criterion,
- * invariant and evidence item, and each criterion's human proof (a check: 10 or 0).
+ * What verify checks, ✓ or ✗: each decision, whether the criteria cover the intent, each criterion,
+ * invariant and evidence item, and each criterion's human proof.
  */
 export const verifyItems = (m: Manifest) => [
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
@@ -262,41 +254,6 @@ export const verifyItems = (m: Manifest) => [
   ...m.acceptance_criteria.map((c) => ({ item: `proof:${c.id}`, title: `Human proof: ${c.what}` })),
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
-
-/** What a verify item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
-export function itemDefinition(m: Manifest, item: string): string {
-  const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
-  const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
-  switch (kind) {
-    case "decision":
-      return JSON.stringify(of(m.decisions));
-    case "coverage":
-      return JSON.stringify({ intent: m.intent, criteria: m.acceptance_criteria });
-    case "acceptance_criterion":
-      return JSON.stringify(of(m.acceptance_criteria));
-    case "invariant":
-      return JSON.stringify(of(m.invariants));
-    case "proof":
-      return JSON.stringify({ criterion: of(m.acceptance_criteria), shows: showingFor(m, id).map((x) => ({ id: x.id, how: x.how, shows: x.shows })) });
-    case "evidence": {
-      const x = m.evidence.find((e) => e.id === id);
-      return JSON.stringify(x ? { ...x, files: x.givenPaths ?? x.files, givenPaths: undefined } : null);
-    }
-    default:
-      return item;
-  }
-}
-
-/** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
-export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
-  const all = [
-    ...verifyItems(m),
-    ...m.diagrams.map((d) => ({ item: `diagram:${d.id}`, title: d.title })),
-    ...m.files.map((f) => ({ item: `file:${f.id}`, title: f.title })),
-  ];
-  return by ? all.filter((x) => judgingCriteria(x.item, by.criteria, by.defs).length) : all;
-}
-
 
 /** The local files a manifest points at (media and documents), to copy in with it. */
 export function manifestPaths(m: Manifest): string[] {

@@ -3,9 +3,9 @@ import { CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SH
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
 Pass it with lr analyze --manifest manifest.json. The agents read it: verify
-checks each item ✓ or ✗, a reviewer scores those its criteria judge, and the evaluation page
-shows it with their marks. It is a claim the agents check
-against the code, so write what is true.
+checks each item ✓ or ✗, the reviewers read it to judge the code, and the evaluation page
+shows it with verify's checks. It is a claim the agents check against the code, so write what
+is true.
 
 It answers five questions, for a user who has not seen the code and reads the page in a minute:
 
@@ -103,9 +103,8 @@ items without one get one (d1, e1…).
 The owner's answers to the remarks are not part of the manifest: lr respond records them (lr
 help respond). A new lr analyze replaces the analysis and keeps the remarks and responses.
 
-Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
-"Verify"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
-alone; files to every agent.
+Who checks what: verify checks the acceptance criteria, the invariants, the decisions and the
+evidence. The diagrams and the files are context: every agent reads them, none checks them.
 
 Fields:
   language        the language the user writes in (French, English…): the manifest's sentences

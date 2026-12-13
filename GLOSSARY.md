@@ -16,8 +16,8 @@ is **waiting for its agents**.
 _Avoid_: review, round
 
 **Criterion**:
-One thing an evaluation checks, with a question for the agent, how to score it and the manifest
-items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
+One thing an evaluation checks, with a question for the agent, what it looks at and which of
+its findings block. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
 default LoopReview's ten: code quality, architecture, best approach, no new bugs, no regressions,
 tested, security, performance, UX and accessibility, docs in sync. An evaluation keeps the criteria it was analysed or reviewed with.
 Not an acceptance criterion: a criterion judges how the change is made, an acceptance criterion
@@ -80,8 +80,8 @@ What the owner provides besides the code to judge the work. It answers five ques
 intent (why the change exists), the acceptance criteria (how we will know it is done), the
 invariants (what it must not break), the decisions (which choices shaped it) and the evidence
 (what proves it works); then optional screenshots, diagrams and documents. Agents check it
-against the code: verify checks each of its items ✓ or ✗, and a reviewer scores those its
-criteria judge.
+against the code: verify checks each of its items ✓ or ✗, and the reviewers read it to judge
+the code.
 _Avoid_: brief, description
 
 **Request**:
