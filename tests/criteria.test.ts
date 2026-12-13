@@ -45,13 +45,13 @@ describe("the criteria", () => {
     repo = featureRepo();
     home = mkdtempSync(join(tmpdir(), "lr-home-"));
     const init = await lr("criteria", "init");
-    expect(init.out).toContain(`10 criteria written in ${join(home, ".loopreview", "criteria")}`);
+    expect(init.out).toContain(`9 criteria written in ${join(home, ".loopreview", "criteria")}`);
     expect((await lr("criteria", "init")).err).toContain("holds criteria already");
     expect(loadCriteria(repo.dir, home).criteria).toEqual(DEFAULT_CRITERIA);
 
-    // The user keeps two of them and adds their own. A file with no order field has order 0, so it comes before the written ones (1 to 10).
+    // The user keeps two of them and adds their own. A file with no order field has order 0, so it comes before the written ones (1 to 9).
     const mine = join(home, ".loopreview", "criteria");
-    for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
+    for (const id of ["quality", "design", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "documented.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["documented", "bugs", "tests"]);
     expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (blocks: breaks or misleads, normal reach)\n`);
@@ -163,11 +163,10 @@ describe("the criteria", () => {
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
   });
 
-  it("block every security finding, what breaks or misleads anyone on bugs, regressions and tests, users elsewhere, and the maintainer too on the code, the approach and the docs", () => {
+  it("block every security finding, what breaks or misleads anyone on bugs, regressions and tests, users elsewhere, and the maintainer too on the code, the design and the docs", () => {
     expect(Object.fromEntries(DEFAULT_CRITERIA.map((c) => [c.id, ruleText(c.blocks)]))).toEqual({
       quality: "breaks or misleads, normal or maintainer reach",
-      architecture: "breaks or misleads, normal or maintainer reach",
-      approach: "breaks or misleads, normal or maintainer reach",
+      design: "breaks or misleads, normal or maintainer reach",
       bugs: "breaks or misleads, any reach",
       regressions: "breaks or misleads, any reach",
       tests: "breaks or misleads, any reach",

@@ -22,7 +22,7 @@ import type {
 
 import { isObj, Reader, SHORT_MAX, type ManifestIssue, type Obj } from "./reader.ts";
 
-export { LIST_MAX, SHORT_MAX, TEXT_MAX, unclearIn, type ManifestIssue } from "./reader.ts";
+export { LIST_MAX, SHORT_MAX, TEXT_MAX, unclearIn, withoutCode, type ManifestIssue } from "./reader.ts";
 
 export const OUTPUT_MAX = 4000;
 /** What the page shows at a glance stays short: a title in a few words, a text in a sentence or two. */

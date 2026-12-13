@@ -49,6 +49,8 @@ describe("lr", () => {
     expect(judged).toContain("     ✗  The acceptance criteria cover the intent [remark 1, new]\n        Checked coverage intent.\n");
     expect(judged).toContain("     ✗  Criterion: f of 2 gives 4 [remark 2, new]\n        Checked acceptance_criterion doubles.\n");
     expect(judged).toContain("     ✗  Evidence expects: It prints 4 (passed) [remark 3, new]\n        Checked evidence doubles.\n");
+    // A verify remark's problem is its item's note: shown once, under its item.
+    expect(judged.split("Checked coverage intent.")).toHaveLength(2);
     expect(judged).toContain("\n     ✓  Human proof: f of 2 gives 4\n");
     expect(judged).toContain("No detailed review yet: no reviewer of the code has run on this branch.");
     expect((await lr("config", "verify", "--unset")).out).toContain("no default agent any more");
@@ -69,7 +71,7 @@ describe("lr", () => {
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
-    const linesWithoutFile = { criterion: "bugs", harm: "breaks", reach: "normal", title: "Lines without a file", detail: "It is lost.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
+    const linesWithoutFile = { criterion: "bugs", harm: "breaks", reach: "normal", title: "Lines without a file", detail: "It is lost.", how_you_know: "Read in the code.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
     writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [linesWithoutFile], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
@@ -81,7 +83,7 @@ describe("lr", () => {
     writeFileSync(resultFile, JSON.stringify({ ...silent, summary: silent.summary.map((s) => ({ ...s, summary: "" })) }));
     expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary is empty, though bugs is below 10: say what keeps it from 10\n");
     // A bugs finding that is polish does not block: it is minor.
-    const nit = { criterion: "bugs", harm: "polish", reach: "normal", title: "Name to sharpen", detail: "Vague.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
+    const nit = { criterion: "bugs", harm: "polish", reach: "normal", title: "Name to sharpen", detail: "Vague.", how_you_know: "Read in the code.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
     const withNit = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...withNit, findings: [...withNit.findings, nit] }));
     expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in. 1 pass is still at work on evaluation #1.");
@@ -95,7 +97,7 @@ describe("lr", () => {
     let out = "";
     // A security finding blocks, even on a rare case: every security finding does.
     const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
-    const hole = { criterion: "security", harm: "breaks", reach: "rare", title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
+    const hole = { criterion: "security", harm: "breaks", reach: "rare", title: "Input reaches the shell", detail: "Unquoted.", how_you_know: "Read in the code.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
     repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", summary: "One hole." }], findings: [hole] }));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
@@ -115,7 +117,7 @@ describe("lr", () => {
     expect(shown.out).toContain("5.   [No new bugs] Name to sharpen (src/a.ts:4) · new\n");
     expect(shown.out).not.toContain("→ Rename it.");
     expect(shown.out).toMatch(/To fix, blocking by their criterion's rule[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, not blocking by their criterion's rule[^\n]*\n.*Name to sharpen/);
-    expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        → Multiply by 3.\n");
+    expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        Doubles.\n        How we know: The factor is 2.\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     // Verify's ✗ is kept as its score at 0: an item it checked does not hold.

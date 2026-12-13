@@ -122,7 +122,7 @@ export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
     <section class="card">
       <div class="hrow wrap">${remarkBadge(r)}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
       <h1 class="ptitle">${esc(r.title)}</h1>
-      ${block("Problem", r.detail)}${block("Fix", r.fix)}
+      ${block("Problem", r.detail)}${block("How we know", r.howYouKnow)}${block("Fix", r.fix)}
       ${next ? `<p class="mut">${esc(next)}</p>` : `<p class="mut">Closed: ${esc(STATE_LABEL[r.state])}.</p>`}
     </section>
     ${where}

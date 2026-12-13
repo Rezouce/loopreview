@@ -18,12 +18,15 @@ export const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !
 /** An item's id written in a sentence, as agents name them (`decision:order`). */
 const ITEM_IN_TEXT = new RegExp(`\\b(${[...CONTEXT_KINDS, "media"].join("|")}):[\\w.-]+`);
 
+/** A text with each passage in backticks (a command, a field) as one word: what the checks of a sentence read. */
+export const withoutCode = (text: string) => text.replace(/`[^`]*`/g, "x");
+
 /**
  * Why a sentence would lose a reader who has not seen the code, or "". Text in backticks (a
  * command, a field) is left alone. `files`: false where the reader sees the code beside it.
  */
 export function unclearIn(text: string, sentence: boolean, files = true): string {
-  const t = text.replace(/`[^`]*`/g, "x");
+  const t = withoutCode(text);
   if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
   if (/\b\d+\.a\d+\.\d+\b/.test(t) || ITEM_IN_TEXT.test(t)) return "names a finding or an item by its id: say what it is";
   if (files && /\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))

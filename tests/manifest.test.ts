@@ -299,7 +299,7 @@ describe("an evaluation with a manifest", () => {
     repo.write("spec.txt", "The spec.");
     repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
-    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["design"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
     expect(e.intent).toBe("Double f, and keep negative numbers negative. (https://tracker.example/ABC-1)");
     expect(e.manifest!.media[0]!.after).toBe("shot.png");
     expect(e.manifest!.files[0]!.path).toBe("spec.txt");

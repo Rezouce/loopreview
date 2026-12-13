@@ -230,10 +230,10 @@ every criterion at once in a few characters.
 ```
 | code | criteria       | model      | reason                                 |
 |------|----------------|------------|----------------------------------------|
-| 1B   | Code quality   | Sol high   | 3 short helpers, shared with approach  |
+| 1B   | Code quality   | Sol high   | 3 short helpers, shared with design    |
 | 2F!  | No new bugs    | Opus high  | many failure paths to trace            |
 | 3F!  | No regressions | Opus high  | squash-merge callers to follow         |
-| 4B   | Clear approach | Sol high   | one choice, same code as quality       |
+| 4B   | Design         | Sol high   | one choice, same code as quality       |
 | 5A   | Docs in sync   | Sol medium | one README paragraph to check          |
 | 6Q   | Performance    | none       | no hot path                            |
 | 7Q   | Tested         | none       | no tests in the project                |
@@ -286,12 +286,12 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   tracing what the change sets off. The user may still answer `none`.
 - Recommend, for the criteria you evaluate, from what each criterion's question asks and what
   the change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
-  `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
+  `tests`; a feature or a refactor adds `quality`, `design` and `docs`;
   `security` for anything touching input, auth, files, dependencies or the network;
   `performance` for code on a hot path or large data; `ux` for anything people see (a screen, a
   command's output, a message).
 - Recommend a dedicated agent by default. Recommend a shared one only for criteria that have
-  little to judge in this change and look at the same thing (`quality` and `approach` on a small
+  little to judge in this change and look at the same thing (`quality` and `design` on a small
   refactor, `docs` and `ux` on a change of a command's output): a shared agent costs less, and
   looks less deep. Give one code without `!` only to criteria that look at the same thing, and
   put a second pair on another code or on `!`.
@@ -337,7 +337,7 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
 One `--agent` per reviewer; the criteria of a shared agent go in one `--agent`, separated by
-commas and in quotes so that PowerShell keeps them (`--agent "claude:opus@high=quality,approach"`).
+commas and in quotes so that PowerShell keeps them (`--agent "claude:opus@high=quality,design"`).
 `lr brief` needs an analysis; without one, run each reviewer with `lr review`. It refuses a
 criterion while a pass on it is still at work.
 
@@ -437,7 +437,7 @@ page's link again (step 2). Then write, in the user's language, a first line, th
 | Id | Mark | Criterion | Title | State |
 |---|---|---|---|---|
 | [3](file:///…/findings/3.html) | 5 | Security | Submit does not check which reviewer hands in | new |
-| [7](file:///…/findings/7.html) | 7 | Best approach | Extracts are stored instead of read from git | dispute refused |
+| [7](file:///…/findings/7.html) | 7 | Design | Extracts are stored instead of read from git | dispute refused |
 
 Dispute 7 waits for your ruling: accept it or refuse it.
 ```

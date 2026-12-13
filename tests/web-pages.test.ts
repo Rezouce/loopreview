@@ -48,7 +48,7 @@ const step = (by: string, action: RemarkEvent["action"], state: RemarkState, tex
 
 /** A remark on bugs, raised by a1, in a state. */
 const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", detail: "Its detail.", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", detail: "Its detail.", howYouKnow: "", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   return { ...r, history: [step("a1", "raised", "new", r.detail), ...history] };
 };
 
@@ -704,5 +704,9 @@ describe("a remark's page", () => {
     ]);
     const html = remarkPageHTML(r, { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
     expect(html).toMatch(/the owner says it is fixed.*The fix.*return x \* 3;.*fix refused.*return x \* 2;/s);
+  });
+  it("says how its reviewer knows, between the problem and the fix", () => {
+    const html = remarkPageHTML(remark({ howYouKnow: "Run on two items, the total doubles.", fix: "Add it once." }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    expect(html).toMatch(/Problem.*Its detail\..*How we know.*Run on two items, the total doubles\..*Fix.*Add it once\./s);
   });
 });

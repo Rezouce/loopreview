@@ -27,9 +27,9 @@ describe("the evaluation of a branch", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     const e = analyze(evals);
+    // What an older lr wrote carries its format number: lr sets it aside before reading anything else.
     const spec = join(evals.dir, String(e.id), "spec.json");
-    const { format: _, ...old } = JSON.parse(readFileSync(spec, "utf8"));
-    writeFileSync(spec, JSON.stringify(old));
+    writeFileSync(spec, JSON.stringify({ ...JSON.parse(readFileSync(spec, "utf8")), format: 3 }));
     expect(evals.find(e.id)).toBeNull();
     expect(analyze(evals).id).toBe(e.id + 1);
   });
@@ -143,7 +143,7 @@ describe("the example of the issue, through lr", () => {
     // Monday: the tests reviewer adds 3 remarks on commit A.
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
     const [t1] = evals.brief(e.id, () => "lr submit");
-    const three = ["One", "Two", "Three"].map((title) => ({ criterion: "tests", harm: "breaks", reach: "normal", title: `Untested ${title.toLowerCase()}`, detail: "No test.", fix: "Add one.", locations: [AT_FACTOR] }));
+    const three = ["One", "Two", "Three"].map((title) => ({ criterion: "tests", harm: "breaks", reach: "normal", title: `Untested ${title.toLowerCase()}`, detail: "No test.", how_you_know: "Read in the code.", fix: "Add one.", locations: [AT_FACTOR] }));
     evals.submit(e.id, t1!.agent, JSON.stringify({ ...fakeResult(readFileSync(t1!.prompt, "utf8"), ["tests"]), summary: [{ criterion: "tests", summary: "Untested." }], findings: three }));
     // The owner fixes them on commit B and answers them.
     repo.write("tests/a.test.ts", "test\n");
@@ -155,13 +155,13 @@ describe("the example of the issue, through lr", () => {
     // Tuesday: the performance reviewer adds 1 remark on B.
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["performance"] }]);
     const [p] = evals.brief(e.id, () => "lr submit");
-    const slow = { criterion: "performance", harm: "slows", reach: "normal", title: "Slow loop", detail: "Quadratic.", fix: "Use a map.", locations: [AT_FACTOR] };
+    const slow = { criterion: "performance", harm: "slows", reach: "normal", title: "Slow loop", detail: "Quadratic.", how_you_know: "Read in the code.", fix: "Use a map.", locations: [AT_FACTOR] };
     evals.submit(e.id, p!.agent, JSON.stringify({ ...fakeResult(readFileSync(p!.prompt, "utf8"), ["performance"]), summary: [{ criterion: "performance", summary: "Slow." }], findings: [slow] }));
     // The tests reviewer runs again: 2 fixes hold, 1 does not, and it finds a new problem.
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
     const [t2] = evals.brief(e.id, () => "lr submit");
     const again = fakeResult(readFileSync(t2!.prompt, "utf8"), ["tests"], (n) => (n === 3 ? "not_fixed" : "fixed"));
-    const fourth = { criterion: "tests", harm: "breaks", reach: "normal", title: "Untested error path", detail: "No test.", fix: "Add one.", locations: [AT_FACTOR] };
+    const fourth = { criterion: "tests", harm: "breaks", reach: "normal", title: "Untested error path", detail: "No test.", how_you_know: "Read in the code.", fix: "Add one.", locations: [AT_FACTOR] };
     evals.submit(e.id, t2!.agent, JSON.stringify({ ...again, summary: [{ criterion: "tests", summary: "Still untested." }], findings: [fourth] }));
 
     const remarks = evals.remarks(evals.get(e.id));
@@ -174,7 +174,8 @@ describe("the example of the issue, through lr", () => {
     ]);
     const shown = (await lr("show")).out;
     expect(shown).toContain("Remarks: 3 to fix · 0 minor · 2 closed");
-    expect(shown).toMatch(/3\. +\[Tested\] Untested three \(src\/a\.ts:4\) · fix refused/);
+    // A refused fix shows what its reviewer said last, not the problem and the fix it raised first.
+    expect(shown).toMatch(/3\. +\[Tested\] Untested three \(src\/a\.ts:4\) · fix refused\n {8}Judged the remark\.\n(?! {8}(No test\.|How we know|→))/);
     expect(shown).toContain("Closed:");
     // The table sent to the user leaves out the remarks fixed and verified.
     const table = (await lr("show", "--markdown")).out;

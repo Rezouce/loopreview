@@ -85,17 +85,16 @@ What a reviewer can evaluate, by default:
 | Criterion            | The question the agent answers                                                          |
 | -------------------- | --------------------------------------------------------------------------------------- |
 | Code quality         | Is the changed code easy to read and in line with the project's conventions?            |
-| Architecture         | Does the code sit in the right place, with dependencies in the right direction?         |
-| Best approach        | Could a simpler way reach the same result?                                              |
+| Design               | Is this the simplest design that fits how the project is built?                         |
 | No new bugs          | Does the new code misbehave for some input or failure?                                  |
 | No regressions       | Does the change break something that used to work, inside or outside the repository?   |
-| Tested               | Would a test fail if someone broke this change?                                         |
+| Tested               | Would a test fail if someone broke this change, with no test it does not need?          |
 | Security             | Does the change open a security, privacy or supply-chain risk?                          |
 | Performance          | Does the change stay fast and light at realistic sizes?                                 |
 | UX and accessibility | Can every user understand and use what the change shows them, errors included?          |
 | Docs in sync         | Do the docs still describe what the code does?                                          |
 
-Pick only the criteria a change needs (a one-line fix rarely needs "Best approach"), and give
+Pick only the criteria a change needs (a one-line fix rarely needs "Design"), and give
 them to as many agents as you like, each with its runner, model and reasoning level: one agent
 per criterion looks deeper, one agent for all costs less. Agents do not only read: they run the
 tests and try edge cases in their own checkout.
@@ -107,9 +106,9 @@ are 5 criteria. LoopReview takes the first folder that exists:
 
 1. `.loopreview/criteria/` committed on the evaluation's base branch, for the whole team;
 2. `~/.loopreview/criteria/`, yours, for all your projects;
-3. else its own ten, above.
+3. else its own nine, above.
 
-`lr criteria init` writes the ten into `~/.loopreview/criteria/` (`--local`: into the
+`lr criteria init` writes the nine into `~/.loopreview/criteria/` (`--local`: into the
 repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
 write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
 Use `lr analyze --worktree-criteria` or `lr review --worktree-criteria` when you want to try policy changes from a trusted local checkout.
@@ -138,7 +137,7 @@ in `reach` (`all` lists every one; `blocks: none`, no finding blocks); the other
 owner fixes them now or keeps the code as is. Without them, what breaks or misleads normal users blocks. lr derives each
 finding's score from its two facts, from 3 (breaks for normal users) to 9 (polish), and each
 criterion's score from its worst open finding. LoopReview's own rules: every security finding
-blocks; on code quality, architecture, docs and best approach, what breaks or misleads users or
+blocks; on code quality, design and docs, what breaks or misleads users or
 the maintainer; on bugs, regressions and tests, what breaks or misleads anyone, rare cases too; on
 performance, what breaks or slows users; on UX, what breaks or misleads users. Each guide says how its harms and reaches read. `order` sorts the criteria
 (by name otherwise). Each evaluation keeps the criteria it
@@ -309,7 +308,7 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   closed; in each card, lowest score first. Each row opens the remark's page. The page opens on
   this tab once a review has run.
 - **The page of a remark**, `findings/<n>.html` next to `index.html`: its number, score,
-  criterion, title and state, the problem and the fix, and the code it is about: each location
+  criterion, title and state, the problem, how its reviewer knows and the fix, and the code it is about: each location
   with its role (the problem, context, or a place to change), its note and its lines, those the
   change adds or removes marked, long ones folded. Then its history: who changed its state, on
   which commit, with the owner's answers and the code they point at, the reviewers' verdicts
@@ -391,7 +390,7 @@ analysed from this checkout with `lr analyze --head`, or a pull request fetched 
 `lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints the branch's impact, then verify's check (✓ or ✗) of each decision, the coverage, each acceptance criterion and its human proof, each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), mark (its score, or ✗ for a verify remark), criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
+`lr show` prints the branch's impact, then verify's check (✓ or ✗) of each decision, the coverage, each acceptance criterion and its human proof, each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their problem, how their reviewer knows and their fix (or the reviewer's last objection), verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), mark (its score, or ✗ for a verify remark), criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 
