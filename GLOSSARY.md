@@ -57,6 +57,9 @@ Verify's verdict on one item of the analysis: ✓ when it holds, ✗ when it doe
 between. Verify's own verdict on the branch follows from them: ✓ when every item it checked is ✓
 (a departure left to the user aside). lr keeps a check as the score at either end (10 or 0) to
 sort and colour it with the reviewers' scores, but never shows it as a number.
+An item no evidence proves here is ✗: verify agrees with a dispute only when the item holds, and
+marks it ✓. Only the user takes an item unproved, by accepting a dispute verify refused: the
+item stays ✗, the page says the user accepted it, and it opens no remark while it says the same.
 _Avoid_: verify score, verify note
 
 **Align**:

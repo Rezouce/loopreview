@@ -402,7 +402,10 @@ Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
    too, or disputed when the code is acceptable as is, saying why. There is no later: never leave
    a remark for a TODO, an issue or a follow-up change. Fix only what the remark is about.
    A verify remark may call for a change of the manifest instead (a missing criterion or
-   evidence, an undeclared departure).
+   evidence, an undeclared departure). An item that cannot be checked here (its evidence cannot
+   run) is no reason to dispute: verify refuses it. Find another way to prove it, or another
+   acceptance criterion that gives the same confidence; when there is none, dispute it, and the
+   refused dispute stops the loop for the user to take the request unproved or not.
 4. **Record the answers**: write them to a JSON file outside the repository and run `lr respond
    --file <file>` (`lr help respond` has the format): one entry per remark (`remark`: its number,
    or the list of the numbers that report one problem; `status`: `fixed` or `disputed`; `text`:
@@ -430,7 +433,7 @@ page's link again (step 2). Then write, in the user's language, a first line, th
 ```
 #9: verify ✗, 3 to fix, 12 minor. Weakest: Security (6).
 
-| Id | Score | Criterion | Title | State |
+| Id | Mark | Criterion | Title | State |
 |---|---|---|---|---|
 | [3](file:///…/findings/3.html) | 5 | Security | Submit does not check which reviewer hands in | new |
 | [7](file:///…/findings/7.html) | 7 | Best approach | Extracts are stored instead of read from git | dispute refused |

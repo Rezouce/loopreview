@@ -5,8 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main, USAGE } from "../src/cli/main.ts";
 import { MANIFEST_HELP } from "../src/cli/manifest-help.ts";
 
-let home: string;
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+let home = "";
+afterEach(() => {
+  // A test that makes no home of its own, run alone, leaves none to remove.
+  if (home) rmSync(home, { recursive: true, force: true });
+  home = "";
+});
 
 describe("lr install-skills", () => {
   it("installs the loopreview skill for every harness, removes the retired skills", async () => {

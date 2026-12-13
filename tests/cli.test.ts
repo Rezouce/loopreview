@@ -45,7 +45,6 @@ describe("lr", () => {
     writeFileSync(jobFile, JSON.stringify(fakeResult(jobPrompt, ["verify"])));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
-    // Verify checks: a ✗ on one item makes its verdict ✗, with its summary.
     expect(judged).toMatch(/Verify: ✗ \(pass a1 at [0-9a-f]{10}\)\. Summary of verify\.\n/);
     expect(judged).toContain("     ✗  The acceptance criteria cover the intent [remark 1, new]\n        Checked coverage intent.\n");
     expect(judged).toContain("     ✗  Criterion: f of 2 gives 4 [remark 2, new]\n        Checked acceptance_criterion doubles.\n");
@@ -126,7 +125,7 @@ describe("lr", () => {
     expect(json.remarks[3]).toMatchObject({ number: 4, agent: "a2", criterion: "bugs", title: "Wrong factor", state: "new" });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
-    expect(table.startsWith("| Id | Score | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);
+    expect(table.startsWith("| Id | Mark | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);
     expect(table).toMatch(/evals\/1\/findings\/4\.html\) \| 3 \| No new bugs \| Wrong factor \| new \|/);
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
@@ -216,9 +215,10 @@ describe("lr", () => {
     for (const cmd of ["analyze", "verify", "review", "split", "submit"]) expect(help).toMatch(new RegExp(`^ {2}lr ${cmd} `, "m"));
     expect(help).not.toMatch(/lr prepare|--acceptance-loop|round/i);
     expect(help).toContain("Each command runs one pass and stops");
-    // Verify's help gives its two marks, and the request that loops it.
-    expect(help).toMatch(/ {6}checks that the acceptance criteria cover the request and judges the decisions, each item\n {6}✓ or ✗, with no score;/);
-    expect(help).toMatch(/To align a branch, ask your agent to "align" it/);
+    // Verify's own help gives its two marks, and the request that loops it.
+    const verifyHelp = (await lr("help", "verify")).out;
+    expect(verifyHelp).toMatch(/ {6}checks that the acceptance criteria cover the request and judges the decisions, each item\n {6}✓ or ✗, with no score;/);
+    expect(verifyHelp).toMatch(/To align a branch, ask your agent to "align" it/);
     const prepare = await lr("prepare", "--manifest", "manifest.json");
     expect(prepare.code).toBe(2);
     expect(prepare.err).toContain("lr prepare was removed: lr analyze --manifest FILE records the analysis.");

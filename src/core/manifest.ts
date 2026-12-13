@@ -240,6 +240,33 @@ export const provedTexts = (m: Manifest, x: ManifestEvidence): string[] => x.pro
 /** The evidence items that prove an acceptance criterion or an invariant. */
 export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
 
+/**
+ * What a verify item says in a manifest, to tell whether it changed: the owner's words, with the
+ * evidence that proves a criterion or an invariant, its stored files aside. An item the user
+ * accepted unproved stays accepted while it says the same.
+ */
+export function itemDefinition(m: Manifest, item: string): string {
+  const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
+  const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
+  const steps = (list: ManifestEvidence[]) => list.map((x) => ({ how: x.how, expect: x.expect, shows: x.shows }));
+  switch (kind) {
+    case "decision":
+      return JSON.stringify(of(m.decisions));
+    case "coverage":
+      return JSON.stringify({ intent: m.intent, criteria: m.acceptance_criteria });
+    case "acceptance_criterion":
+      return JSON.stringify({ criterion: of(m.acceptance_criteria), evidence: steps(evidenceFor(m, id)) });
+    case "invariant":
+      return JSON.stringify({ invariant: of(m.invariants), evidence: steps(evidenceFor(m, id)) });
+    case "proof":
+      return JSON.stringify({ criterion: of(m.acceptance_criteria), shows: steps(showingFor(m, id)) });
+    case "evidence":
+      return JSON.stringify(steps(m.evidence.filter((x) => x.id === id)));
+    default:
+      return item;
+  }
+}
+
 /** The evidence that makes an acceptance criterion's human proof: what proves it and says what it shows. */
 export const showingFor = (m: Manifest, id: string): ManifestEvidence[] => evidenceFor(m, id).filter((x) => x.shows);
 

@@ -244,11 +244,11 @@ describe("the Analysis tab", () => {
     expect(analysisHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
     const left = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the intent</span><span class="tag warn">to confirm by you</span>');
+    expect(left).toContain('<span class="mut">Verify</span><span class="sc  tip" style="--h:135" title="Holds">✓</span>');
   });
 
   it("shows what verify saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is ✗", () => {
     const html = analysisHTML(page(judged), new Map());
-    // Verify checks: its verdict is a ✗, not a score, with its reason on hover.
     expect(html).toMatch(/<span class="mut">Verify<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">✗</);
     expect(html).toContain('<span class="tag good">✓ passed</span>');
     expect(html).toContain('<img src="files/a1-run-1-page.png" alt="The comment under the text"');
@@ -271,6 +271,19 @@ describe("the Analysis tab", () => {
     // And under an invariant that does not hold, before why it must.
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 0, note: "A signed-out reader gets a login page." } : c)) };
     expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
+  });
+
+  it("tags a ✗ item the user accepted unproved, and only while it is ✗", () => {
+    const remark = { number: 1, criterion: "verify", item: "acceptance_criterion:empty", state: "dispute_accepted", ruling: "accepted", history: [] } as unknown as Remark;
+    const withRemark = (result: AgentResult, remarks: Remark[]) => {
+      const data = page(result);
+      return analysisHTML({ ...data, view: { ...data.view, remarks } }, new Map());
+    };
+    const tag = '<span class="tag warn">accepted by the user, unproved</span>';
+    expect(withRemark(judged, [remark])).toMatch(new RegExp(`data-item="acceptance_criterion:empty"[^]*?<b>An empty comment is refused</b>${tag}</summary>`));
+    expect(withRemark(judged, [{ ...remark, ruling: "refused" }])).not.toContain(tag);
+    const holds = { ...judged, context: judged.context!.map((c) => (c.item === "acceptance_criterion:empty" ? { ...c, score: 10, note: "" } : c)) };
+    expect(withRemark(holds, [remark])).not.toContain(tag);
   });
 
   it("checks each criterion's human proof, ✓ shown or ✗ missing with what to make, and links the script that makes it", () => {

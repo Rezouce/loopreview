@@ -41,7 +41,7 @@ import {
   safeFileName,
   storedScriptName,
 } from "./model.ts";
-import { verifyItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
+import { verifyItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
 import { validateResponses } from "./responses.ts";
 import { askedRemarks, deriveRemarks, refusedAnswer, remarksToJudge, waitingFor } from "./remarks.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
@@ -859,9 +859,10 @@ lr help manifest gives the format, with an example.`);
     const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, asked);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs, carried) };
-    // Verify's remarks keep the title their item had in the analysis it judged.
+    // Verify's remarks keep the title and the words their item had in the analysis it judged.
     const titles = new Map((briefed.manifest ? verifyItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
-    if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item) } : c)) };
+    const m = briefed.manifest;
+    if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item), definition: m ? itemDefinition(m, c.item) : undefined } : c)) };
     const run: AgentRun = { status: "done", submittedAt: new Date().toISOString(), result };
     try {
       writeJson(this.agentFile(id, agent), run, true);

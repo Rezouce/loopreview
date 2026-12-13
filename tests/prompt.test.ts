@@ -432,7 +432,7 @@ describe("resultIssues", () => {
     expect(resultIssues(result(0, "not_fixed"), ["verify"], null, [open])).not.toContain(issue);
     expect(resultIssues(result(10, "fixed"), ["verify"], null, [open])).not.toContain(issue);
     // Closed while its item is ✗: the next pass would raise it again at once.
-    expect(resultIssues(result(0, "fixed"), ["verify"], null, [open])).toContain("the verify verdict on remark 1 closes it (fixed) while coverage:intent is ✗: mark the item ✓, or keep the remark open");
+    expect(resultIssues(result(0, "fixed"), ["verify"], null, [open])).toContain("the verify verdict on remark 1 closes it (fixed) while coverage:intent is ✗: mark the item ✓ when it holds; when it still fails, for this reason or another, keep the remark open and say what fails now");
   });
 
   it("refuses a ✓ for a criterion, an invariant or the coverage when their evidence did not pass, one failure being enough", () => {
@@ -499,6 +499,29 @@ describe("resultIssues", () => {
     // A passing test that shows nothing to a reader is no human proof.
     const tested = { ...result(10, shot), runs: [{ evidence: "v", result: "pass" as const, output: "Passed.", media: [], script: [] }, { evidence: "s", result: "not_run" as const, output: "No browser.", media: [], script: [] }] };
     expect(resultIssues(tested, ["verify"], m)).toContain("proof:sorted is checked as shown while no run that passed of the evidence that shows it saved anything to see: mark it ✗");
+  });
+
+  it("tells verify which disputes it agreed with and which the user took unproved, each with its item and failure, and to refuse one that says an item cannot be checked", () => {
+    const m = stored();
+    const spec = { id: 1, base: "main", head: "feature", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: [VERIFY_CRITERION], agents: [], manifest: m };
+    const byVerify = remark({ number: 1, criterion: "verify", item: "coverage:intent", title: "The criteria cover it", detail: "Nothing covers the sort.", locations: [] }, "dispute_accepted");
+    const byUser = { ...remark({ number: 2, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", detail: "Its test cannot run here.", locations: [] }, "dispute_accepted"), ruling: "accepted" as const };
+    const prompt = buildPrompt(spec, agent(["verify"]), [], [byVerify, byUser], { filesDir: "/f" });
+    expect(prompt).toContain("The owner disputed these, and verify agreed: the item holds. Mark each ✓, unless it now fails for another reason than the one below");
+    expect(prompt).toContain("- coverage:intent: The criteria cover it. The failure it was about: Nothing covers the sort.");
+    expect(prompt).toContain("The user accepted these as they are, though verify found them failing: check each as it is, ✗ when it still fails. A ✗ on one opens no remark while the item says the same.");
+    expect(prompt).toContain("- acceptance_criterion:sorted: The list is sorted. The failure it was about: Its test cannot run here.");
+    // With an open remark to judge, verify is told an item it cannot prove stays ✗: only the user takes it unproved.
+    const open = remark({ number: 3, criterion: "verify", item: "invariant:i1", title: "Still fast", locations: [] }, "disputed", "We cannot run the benchmark here.");
+    const judging = buildPrompt(spec, agent(["verify"], [3]), [], [open], { filesDir: "/f" });
+    expect(judging).toContain("Disagree with a dispute whose reason is that the item cannot be checked, and say what would prove it: another way to run its evidence, or another acceptance criterion that gives the same confidence. Only the user takes a request left unproved");
+  });
+
+  it("refuses a check given as text: `false` in quotes is no ✗, and leaves its item unchecked", () => {
+    const m = stored({ evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] }] });
+    const r = parseResult({ summary: [{ criterion: "verify", summary: "x" }], context: [{ item: "coverage:intent", criterion: "verify", ok: "false", note: "" }] }, NO_CODE, ["verify"], m);
+    expect(r.context).toEqual([]);
+    expect(resultIssues(r, ["verify"], m).join("\n")).toMatch(/no verify check for manifest items coverage:intent/);
   });
 
   it("asks verify to make each human proof as shows says, to save its script, and to run again the scripts of an earlier pass", () => {

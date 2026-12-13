@@ -128,7 +128,9 @@ Read the README and the help of every command the change touches…
 ```
 
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
-look at; `blocks` and `reach` say which findings on it block the change. A reviewer gives no
+look at; `blocks` and `reach` say which findings on it block the change. A criterion names no
+manifest items any more: lr refuses a file that still has a `judges:` line, which an older
+`lr criteria init` wrote; delete that line. A reviewer gives no
 score to a finding: it says what the problem does to who meets it (its harm: `breaks`,
 `misleads`, `slows` or `polish`) and who meets it (its reach: `normal` users, the
 `maintainer` only, or a `rare` case). A finding blocks when its harm is in `blocks` and its reach
@@ -389,7 +391,7 @@ analysed from this checkout with `lr analyze --head`, or a pull request fetched 
 `lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints the branch's impact, verify's verdict on each decision, the coverage, each acceptance criterion, its human proof (✓ or ✗), each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
+`lr show` prints the branch's impact, verify's verdict on each decision, the coverage, each acceptance criterion, its human proof (✓ or ✗), each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), mark (its score, or ✗ for a verify remark), criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 
@@ -434,6 +436,9 @@ takes any id.
   verdict is ✓ only when every item is. A human proof is ✓ only when a run that passed saved
   something to see. Each ✗ is a remark that blocks, shown with a ✗ instead of a score; lr keeps
   a check as 10 or 0 to sort it with the reviewers' scores.
+- An item that cannot be checked is ✗: verify agrees with a dispute only when the item holds.
+  Only the user takes an item unproved, by accepting a dispute verify refused: its remark is
+  closed, the item stays ✗ with "accepted by the user, unproved", and verify's verdict stays ✗.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the branch and target (`spec.json`), the commits it is at, each analysis with the

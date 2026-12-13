@@ -11,6 +11,8 @@ export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` :
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
+  /** Verify's items the user accepted as they are, unproved. */
+  accepted: Set<string>;
   fileUrl: (name: string) => string;
   /** Items the reader opened or closed by hand, kept across redraws. */
   open: Map<string, boolean>;
@@ -31,9 +33,11 @@ export function itemCheck(list: Note[]): string {
 /** One item: verify's check (none before verify checked it, the reasons on hover), its title, and its body, folded unless it is ✗. `lead` goes before the check (a change's kind). */
 export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
   const list = v.notes.get(key) ?? [];
-  const open = v.open.get(key) ?? itemOk(list) === false;
+  const failing = itemOk(list) === false;
+  const open = v.open.get(key) ?? failing;
+  const accepted = failing && v.accepted.has(key) ? tag("accepted by the user, unproved", "warn") : "";
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${itemCheck(list)}<b>${rich(title)}</b>${tags}</summary>
+    <summary>${lead}${itemCheck(list)}<b>${rich(title)}</b>${tags}${accepted}</summary>
     <div class="mbody">${body}</div></details>`;
 }
 

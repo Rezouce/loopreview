@@ -8,7 +8,7 @@ import { checkBadge, checkTag, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, overall, latest } from "../src/core/scores.ts";
-import { lastResponse, waitingFor } from "../src/core/remarks.ts";
+import { lastResponse, userAcceptedItems, waitingFor } from "../src/core/remarks.ts";
 import { item, itemCheck, itemOk, mediaFile, mediaPair, ownerExtrasHTML, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { flash } from "./util.ts";
@@ -159,7 +159,7 @@ export function analysisHTML(data: PageData, open: Map<string, boolean>): string
   const e = data.view.evaluation;
   const m = hasAnalysis(e) ? e.manifest : null;
   const shown = latest(e);
-  const v: ManifestView = { notes: contextNotes(shown), open, fileUrl: fileUrl(data) };
+  const v: ManifestView = { notes: contextNotes(shown), accepted: userAcceptedItems(data.view.remarks), open, fileUrl: fileUrl(data) };
   const status = verifyStatus(e);
   const s: RunState = { runs: verifyRuns(shown), waiting: status === "done" ? "not run" : VERIFY_WAITING[status] };
   return `${pageHead(data, "analysis")}<main class="page">

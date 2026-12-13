@@ -194,6 +194,13 @@ export function renderRemarks(remarks: Remark[]): string {
     .join("\n");
 }
 
+/**
+ * What verify answers a dispute that says an item cannot be checked: an item no evidence proves here
+ * does not hold. The owner finds another way to prove it; only the user takes it unproved.
+ */
+const UNPROVED = `An item that no evidence proves here (its evidence cannot run, was not run, or shows nothing) does not hold: it stays ✗. Disagree with a dispute whose reason is that the item cannot be checked, and say what would prove it: another way to run its evidence, or another acceptance criterion that gives the same confidence. Only the user takes a request left unproved, when they settle the dispute.
+An item whose remark you judge fixed, or whose dispute you agree with, is ✓ in this result. When it still fails, for its first reason or another, keep its remark open (\`not_fixed\` or \`disagree\`) and say what fails now.`;
+
 /** The disputes accepted on a reviewer's criteria: closed for good, not to be raised again. */
 export const renderAccepted = (remarks: Remark[]) => remarks.map((r) => `- [${r.criterion}] ${r.title} (${remarkWhere(r)})`).join("\n");
 
@@ -304,13 +311,32 @@ ${renderRemarks(mine)}${verdictGuide}`,
   );
 }
 
-/** The disputes accepted on the agent's criteria; `checks`: verify, whose items they are. */
-function acceptedSection(accepted: Remark[], checks = false): string {
+/** The disputes accepted on the agent's criteria: closed for good, not to be raised again. */
+function acceptedSection(accepted: Remark[]): string {
   if (!accepted.length) return "";
-  const what = checks
-    ? "do not report them again: mark the item of each ✓, unless it now fails for another reason. A ✗ on one of them opens a new remark."
-    : "do not report them again.";
-  return section("Remarks closed for good", `The owner disputed these, and the dispute was accepted: ${what}\n\n${renderAccepted(accepted)}`);
+  return section("Remarks closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderAccepted(accepted)}`);
+}
+
+/**
+ * Verify's disputes accepted, each with its item and the failure it was about: those verify agreed
+ * with hold (✓), unless the item fails anew; those the user accepted are taken as they are.
+ */
+function verifyAcceptedSection(accepted: Remark[]): string {
+  if (!accepted.length) return "";
+  const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${r.detail}`;
+  const byVerify = accepted.filter((r) => r.ruling !== "accepted");
+  const byUser = accepted.filter((r) => r.ruling === "accepted");
+  return section(
+    "Remarks closed for good",
+    [
+      byVerify.length &&
+        `The owner disputed these, and verify agreed: the item holds. Mark each ✓, unless it now fails for another reason than the one below: a ✗ on it opens a new remark, saying what fails now.\n\n${byVerify.map(line).join("\n")}`,
+      byUser.length &&
+        `The user accepted these as they are, though verify found them failing: check each as it is, ✗ when it still fails. A ✗ on one opens no remark while the item says the same.\n\n${byUser.map(line).join("\n")}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  );
 }
 
 const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can state; prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
@@ -441,8 +467,8 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     introSection(spec, agent, checkout, { runs: true, nothingToRun: carried.length > 0 && !ids.length, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
-    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),
-    acceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted"), true),
+    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}\n${UNPROVED}`),
+    verifyAcceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted")),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
     carried.length
       ? section(
@@ -751,7 +777,7 @@ export function resultIssues(
       if (mark && KEEPS_OPEN.includes(v.verdict) && isCheckOk(mark.score))
         out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} is ✓: mark the item ✗ as the remark stands, or judge the remark fixed`);
       if (mark && !KEEPS_OPEN.includes(v.verdict) && !isCheckOk(mark.score))
-        out.push(`the ${c} verdict on remark ${v.remark} closes it (${v.verdict}) while ${item} is ✗: mark the item ✓, or keep the remark open`);
+        out.push(`the ${c} verdict on remark ${v.remark} closes it (${v.verdict}) while ${item} is ✗: mark the item ✓ when it holds; when it still fails, for this reason or another, keep the remark open and say what fails now`);
     }
     if (checks && manifest) {
       const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));

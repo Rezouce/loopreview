@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { VERIFY_CRITERION, DEFAULT_CRITERIA, checkScore, isOpen, type Agent, type Evaluation, type Finding, type EvalEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
-import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, verdictsFor, waitingFor } from "../src/core/remarks.ts";
+import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, userAcceptedItems, verdictsFor, waitingFor } from "../src/core/remarks.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -238,6 +238,25 @@ describe("a reviewer's pass", () => {
     // A fix verified, then the item ✗ again: a new remark too.
     const verified = replay(verify("b1", false), fixed(1), verify("b2", true, [{ remark: 1, criterion: "verify", verdict: "fixed" }]), verify("b3", false));
     expect(verified.map((r) => r.state)).toEqual(["verified", "new"]);
+  });
+
+  it("of verify raises no item the user accepted unproved while it says the same, and raises it again once it says something else", () => {
+    const verify = (id: string, definition: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
+      const a = pass(id, ["verify"], A, [], verdicts);
+      return { ...a, result: { ...a.result!, context: [{ item: "acceptance_criterion:c1", criterion: "verify", score: 0, note: "Its evidence cannot run.", definition }] } };
+    };
+    const disagree = [{ remark: 1, criterion: "verify", verdict: "disagree" as const }];
+    // Verify refuses a dispute on an item it cannot prove; the user takes it unproved: it stays ✗ and opens nothing.
+    const kept = replay(verify("c1", "old"), disputed(1), verify("c2", "old", disagree), ruling(1, true), verify("c3", "old"), verify("c4", "old"));
+    expect(kept.map((r) => r.state)).toEqual(["dispute_accepted"]);
+    expect([...userAcceptedItems(kept)]).toEqual(["acceptance_criterion:c1"]);
+    // The owner changes the criterion or its evidence: it is checked anew, and a ✗ is a remark again.
+    const changed = replay(verify("c5", "old"), disputed(1), verify("c6", "old", disagree), ruling(1, true), verify("c7", "new"));
+    expect(changed.map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+    // The user refuses the dispute: the remark stays for the owner to fix, and nothing is accepted.
+    const refused = replay(verify("c8", "old"), disputed(1), verify("c9", "old", disagree), ruling(1, false), verify("c10", "old"));
+    expect(refused.map((r) => r.state)).toEqual(["dispute_refused"]);
+    expect(userAcceptedItems(refused).size).toBe(0);
   });
 });
 

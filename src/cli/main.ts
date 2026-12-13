@@ -5,7 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
+import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
 import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
@@ -89,8 +89,9 @@ export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr
       evidence, makes each acceptance criterion's human proof (what a reader sees on the page),
       checks that the acceptance criteria cover the request and judges the decisions, each item
       ✓ or ✗, with no score; it does not judge the code. A ✗ opens a remark to fix, unless one is
-      open on that item already. It writes verify's brief: the analysis, verify's earlier remarks
-      with their states, and the owner's answers (lr respond), each to judge. Evidence that passed
+      open on that item already or the user accepted the item unproved (lr settle). It writes
+      verify's brief: the analysis, verify's earlier remarks with their states, and the owner's
+      answers (lr respond), each to judge. Evidence that passed
       in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
       branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
       To align a branch, ask your agent to "align" it: the loopreview skill runs lr analyze and
@@ -371,7 +372,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${isCheck(r) ? checkMark(r.score) : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
-  return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
+  return ["| Id | Mark | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
 
 /**
@@ -451,6 +452,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       const runs = verifyRuns(shown);
       const toConfirm = unconfirmed(shown);
       const notes = contextNotes(shown);
+      const accepted = userAcceptedItems(remarks);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
       for (const t of e.manifest ? verifyItems(e.manifest) : []) {
         const v = notes.get(t.item) ?? [];
@@ -472,7 +474,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const remark = byItem.get(t.item);
-        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : "";
+        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : accepted.has(t.item) ? " [accepted by the user, unproved]" : "";
         out(`${mark}  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }

@@ -103,8 +103,10 @@ export function askedRemarks(remarks: Remark[], a: Pick<AgentSpec, "asked" | "cr
  * user accepted its dispute) changes nothing. A pass first judges the remarks it was asked about:
  * a verdict on another remark, one its state does not allow, or one the owner answered again after
  * the pass was briefed, changes nothing. Then it raises its findings, and for verify each item
- * it marks ✗ that no open remark is about: verify marks ✓ an item whose dispute it accepted, so
- * a ✗ there again is a new failure.
+ * it marks ✗ that no open remark is about: verify agrees with a dispute only when the item
+ * holds, so a ✗ there again is a new failure. But an item the user accepted as it is (a dispute
+ * verify refused, the user then accepted) opens no remark while it says the same: only the user
+ * decides to take a request left unproved.
  */
 export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinity): Remark[] {
   const remarks: Remark[] = [];
@@ -112,12 +114,17 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const answeredAt = new Map<number, number>();
   /** Verify's items an open remark is about. */
   const openItems = new Set<string>();
+  /** What each verify item said in the analysis of the latest pass that checked it. */
+  const lastDefinition = new Map<string, string | undefined>();
+  /** Verify's items the user accepted as they are, with what each said then. */
+  const userAccepted = new Map<string, string | undefined>();
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
     r.history.push({ ...ev, state });
   };
   const trackVerifyItem = (r: Remark) => {
     if (!r.item) return;
+    if (r.state === "dispute_accepted" && r.ruling === "accepted") userAccepted.set(r.item, lastDefinition.get(r.item));
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
@@ -132,6 +139,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const applyPass = (a: Agent, at: string) => {
     const result = a.result!;
     const asked = new Set(a.asked);
+    if (a.criteria.includes(VERIFY)) for (const c of result.context ?? []) if (c.criterion === VERIFY) lastDefinition.set(c.item, c.definition);
     for (const v of result.verdicts ?? []) {
       const r = remarks[v.remark - 1];
       if (!r || !a.criteria.includes(r.criterion) || !asked.has(r.number) || !verdictsFor(r).includes(v.verdict)) continue;
@@ -144,6 +152,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
         if (c.criterion !== VERIFY || isCheckOk(c.score) || openItems.has(c.item)) continue;
+        if (userAccepted.has(c.item) && userAccepted.get(c.item) === c.definition) continue;
         raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] });
       }
   };
@@ -181,6 +190,10 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   return remarks;
 }
 
+
+/** Verify's items the user accepted as they are: a dispute verify refused, that the user settled in the owner's favour. */
+export const userAcceptedItems = (remarks: Remark[]): Set<string> =>
+  new Set(remarks.filter((r) => r.criterion === VERIFY && r.item && r.state === "dispute_accepted" && r.ruling === "accepted").map((r) => r.item!));
 
 /** The owner's latest answer to a remark, when it has one. */
 export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "answered_fixed" || h.action === "answered_disputed");

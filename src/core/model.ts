@@ -635,6 +635,8 @@ export interface ContextScore {
   note: string;
   /** The item's title in the analysis the pass judged, kept for verify's remarks. */
   title?: string;
+  /** What the item said in that analysis, as lr keeps it: an item the user accepted unproved stays accepted while it says the same. */
+  definition?: string;
 }
 
 /**
