@@ -77,7 +77,7 @@ Nine problems came back again and again. One slide each.
 
 **Without lr.** The review lives in a conversation that scrolls away. The next session starts from nothing, and the person who merges never sees it.
 
-**With lr.** A branch has one living **evaluation** per target: the analysis, every pass, every remark and every answer, for as long as the branch lives. Each tool adds to it. It shows as a static HTML page, one file that opens in any browser, with no server.
+**With lr.** A branch has one living **evaluation** per target: the analysis, every pass, every remark and every answer, for as long as the branch lives. Each tool adds to it. It shows as a static HTML page, one file that opens in any browser, with no server. For the person who merges, `lr show --pr` writes the pull request's description: the request, each acceptance criterion with its result, the screenshots, the impact.
 
 ---
 
@@ -85,7 +85,7 @@ Nine problems came back again and again. One slide each.
 
 **Without lr.** An agent's branch does five things in two thousand lines. Nobody reads it well in one pull request, and cutting it by hand is tedious and error-prone.
 
-**With lr.** `lr split` lists the branch's changes. The author groups them into chunks, each about one thing, and the user approves the plan. `lr split --plan` makes one branch per chunk, each mergeable on its own, and checks that all of them together give back the branch, to the byte.
+**With lr.** `lr split` lists the branch's changes. The author groups them into chunks, each about one thing, and the user approves the plan. `lr split --plan` makes one branch per chunk, refuses a plan that leaves a change out, and checks that all of them together give back the branch, to the byte. The author runs the project's checks on each branch, so that each merges on its own, or after the chunk it builds on.
 
 ---
 
@@ -114,7 +114,7 @@ Nine problems came back again and again. One slide each.
 | -------------------------------------- | ------------------------------------------------------ |
 | Remarks nobody can act on              | `lr submit` and its checks                             |
 | Loops that never end                   | Remarks with a state, `lr respond`, `lr settle`        |
-| Results lost in a chat                 | One living evaluation and its HTML page                |
+| Results lost in a chat                 | One living evaluation, its HTML page, `lr show --pr`   |
 | Branches too big to review             | `lr split`                                             |
 | Not knowing where to look hard         | `lr impact`                                            |
 
