@@ -575,6 +575,7 @@ describe("resultIssues", () => {
     // A pass that runs nothing of the code gets no script to run, and says why each proof is missing.
     const readOnly = buildPrompt(spec, { ...agent, readOnly: true }, [], [], { filesDir: "/f" });
     expect(readOnly).not.toContain("## The scripts of an earlier pass");
+    expect(readOnly).toContain("Mark ✗ each such evidence item and each criterion, invariant or coverage it proves: lr takes them as ✓ only from a run that passed.");
     expect(readOnly).toContain("Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run");
     // Nor does evidence that already passed on this commit: it is not run again.
     const carried = { evidence: "s", result: "pass" as const, output: "The worst first.", media: ["a1-run-1-list.png"], script: [] };
@@ -621,7 +622,6 @@ describe("resultIssues", () => {
     expect(resultIssues({ ...r, runs: [] }, ["verify"], m)).toEqual([
       "no run for the evidence v",
       "the evidence that proves acceptance_criterion:sorted did not pass: mark it ✗",
-      "the run of evidence:v did not pass: mark it ✗",
       "coverage:intent is ✓ while the evidence that proves acceptance_criterion:sorted did not pass",
     ]);
   });

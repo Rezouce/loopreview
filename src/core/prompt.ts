@@ -500,7 +500,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
       : agent.readOnly
       ? section(
           "The evidence",
-          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run, and judge the rest from the code. Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
+          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run. Mark ✗ each such evidence item and each criterion, invariant or coverage it proves: lr takes them as ✓ only from a run that passed. Judge the decisions from the code. Mark each human proof ✗, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
         )
       : section(
       "How to run the evidence",
@@ -823,8 +823,8 @@ export function resultIssues(
       const oks = new Set(verifyChecks.filter((x) => isCheckOk(x.score)).map((x) => x.item));
       const unearned = unproven.filter(({ item }) => oks.has(item)).map(({ item }) => item);
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: mark ${unearned.length === 1 ? "it" : "them"} ✗`);
-      // An evidence item holds only when its run passed: a failed run, or none, is ✗.
-      const failed = manifest.evidence.map((x) => `evidence:${x.id}`).filter((item) => oks.has(item) && results.get(item.slice("evidence:".length))?.result !== "pass");
+      // An evidence item holds only when its run passed (a missing run is reported above).
+      const failed = manifest.evidence.filter((x) => oks.has(`evidence:${x.id}`) && results.has(x.id) && results.get(x.id)!.result !== "pass").map((x) => `evidence:${x.id}`);
       if (failed.length) out.push(`the run of ${list(failed)} did not pass: mark ${failed.length === 1 ? "it" : "them"} ✗`);
       if (unproven.length && oks.has("coverage:intent"))
         out.push(`coverage:intent is ✓ while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
