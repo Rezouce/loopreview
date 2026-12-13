@@ -191,9 +191,16 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
 }
 
 
-/** Verify's items the user accepted as they are: a dispute verify refused, that the user settled in the owner's favour. */
-export const userAcceptedItems = (remarks: Remark[]): Set<string> =>
-  new Set(remarks.filter((r) => r.criterion === VERIFY && r.item && r.state === "dispute_accepted" && r.ruling === "accepted").map((r) => r.item!));
+/**
+ * Verify's items the user accepted as they are: a dispute verify refused, that the user settled in
+ * the owner's favour, and still in force: the latest remark on the item. Once the item changes and
+ * fails again, its new remark ends the acceptance.
+ */
+export function userAcceptedItems(remarks: Remark[]): Set<string> {
+  const latest = new Map<string, Remark>();
+  for (const r of remarks) if (r.criterion === VERIFY && r.item) latest.set(r.item, r);
+  return new Set([...latest].filter(([, r]) => r.state === "dispute_accepted" && r.ruling === "accepted").map(([item]) => item));
+}
 
 /** The owner's latest answer to a remark, when it has one. */
 export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "answered_fixed" || h.action === "answered_disputed");

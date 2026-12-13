@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals, STORED_NAME } from "../src/core/evals.ts";
-import { validateManifest, verifyItems } from "../src/core/manifest.ts";
+import { itemDefinition, validateManifest, verifyItems } from "../src/core/manifest.ts";
 import { validateResponses } from "../src/core/responses.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA, scriptShownName, storedScriptName } from "../src/core/model.ts";
@@ -40,6 +40,21 @@ const ONE = {
   decisions: [],
   evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" }],
 };
+
+describe("itemDefinition", () => {
+  it("changes with a criterion's evidence, what it proves and the files it was given, not with where lr stored them", () => {
+    const m = validateManifest(full).manifest!;
+    const def = (x: typeof m) => itemDefinition(x, "acceptance_criterion:double");
+    const ev = (patch: object) => ({ ...m, evidence: m.evidence.map((x) => (x.id === "t" ? { ...x, ...patch } : x)) });
+    expect(def(ev({ how: "npx vitest run b.test.ts" }))).not.toBe(def(m));
+    expect(def(ev({ proves: ["double"] }))).not.toBe(def(m));
+    expect(def(ev({ files: ["run2.sh"] }))).not.toBe(def(m));
+    expect(itemDefinition(ev({ proves: ["double"] }), "evidence:t")).not.toBe(itemDefinition(m, "evidence:t"));
+    // The stored copy of a file has another name; the path the owner gave is the same.
+    const stored = ev({ files: ["files/run-1.sh"], givenPaths: ["run.sh"] });
+    expect(def(stored)).toBe(def(m));
+  });
+});
 
 describe("validateManifest", () => {
   it("normalises a full manifest: ids filled in, every field present", () => {

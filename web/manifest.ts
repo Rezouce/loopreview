@@ -35,11 +35,14 @@ export function item(v: ManifestView, key: string, title: string, tags: string, 
   const list = v.notes.get(key) ?? [];
   const failing = itemOk(list) === false;
   const open = v.open.get(key) ?? failing;
-  const accepted = failing && v.accepted.has(key) ? tag("accepted by the user, unproved", "warn") : "";
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${itemCheck(list)}<b>${rich(title)}</b>${tags}${accepted}</summary>
+    <summary>${lead}${itemCheck(list)}<b>${rich(title)}</b>${tags}${acceptedTag(v, key)}</summary>
     <div class="mbody">${body}</div></details>`;
 }
+
+/** On an item verify marks ✗ that the user accepted as it is, unproved, says so; nothing on the others. */
+export const acceptedTag = (v: ManifestView, key: string) =>
+  itemOk(v.notes.get(key) ?? []) === false && v.accepted.has(key) ? tag("accepted by the user, unproved", "warn") : "";
 
 export const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
 

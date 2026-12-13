@@ -155,7 +155,6 @@ describe("buildPrompt", () => {
 describe("resultSchema", () => {
   it("is strict: every property required, no extra property", () => {
     const s = resultSchema(["bugs"]) as any;
-    // A reviewer judges the code: it checks none of the owner's items.
     expect(s.required).toEqual(["summary", "findings", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties.runs.items.required).toEqual(["evidence", "result", "output", "media", "script"]);
     expect(s.properties.findings.items.required).toEqual(["criterion", "harm", "reach", "title", "detail", "fix", "locations"]);
@@ -179,7 +178,6 @@ describe("resultSchema", () => {
     expect(s.properties).not.toHaveProperty("findings");
     expect(s.properties.summary.items.required).toEqual(["criterion", "summary"]);
     expect(s.properties.context.items.required).toEqual(["item", "criterion", "ok", "note"]);
-    // Each check is a boolean, as lr submit reads it: text or a number is no check.
     expect(s.properties.context.items.properties.ok).toEqual({ type: "boolean" });
     expect(s.properties.context.items.properties).not.toHaveProperty("score");
   });
@@ -511,6 +509,12 @@ describe("resultIssues", () => {
     expect(prompt).toContain("- coverage:intent: The criteria cover it. The failure it was about: Nothing covers the sort.");
     expect(prompt).toContain("The user accepted these as they are, though verify found them failing: check each as it is, ✗ when it still fails. A ✗ on one opens no remark while the item says the same.");
     expect(prompt).toContain("- acceptance_criterion:sorted: The list is sorted. The failure it was about: Its test cannot run here.");
+    // The failure is what verify said of it last, not what it said first.
+    const moved = { ...byVerify, history: [...byVerify.history, { at: "", by: "a2", commit: "c", action: "disagree" as const, state: "disputed" as const, text: "Now the sort is missing.", locations: [] }] };
+    expect(buildPrompt(spec, agent(["verify"]), [], [moved], { filesDir: "/f" })).toContain("- coverage:intent: The criteria cover it. The failure it was about: Now the sort is missing.");
+    // An acceptance a later remark on the item ended is not given.
+    const after = remark({ number: 4, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", detail: "Its new test fails.", locations: [] }, "new");
+    expect(buildPrompt(spec, agent(["verify"]), [], [byUser, after], { filesDir: "/f" })).not.toContain("The user accepted these as they are");
     // With an open remark to judge, verify is told an item it cannot prove stays ✗: only the user takes it unproved.
     const open = remark({ number: 3, criterion: "verify", item: "invariant:i1", title: "Still fast", locations: [] }, "disputed", "We cannot run the benchmark here.");
     const judging = buildPrompt(spec, agent(["verify"], [3]), [], [open], { filesDir: "/f" });

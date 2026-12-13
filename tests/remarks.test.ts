@@ -253,6 +253,7 @@ describe("a reviewer's pass", () => {
     // The owner changes the criterion or its evidence: it is checked anew, and a ✗ is a remark again.
     const changed = replay(verify("c5", "old"), disputed(1), verify("c6", "old", disagree), ruling(1, true), verify("c7", "new"));
     expect(changed.map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+    expect(userAcceptedItems(changed).size).toBe(0);
     // The user refuses the dispute: the remark stays for the owner to fix, and nothing is accepted.
     const refused = replay(verify("c8", "old"), disputed(1), verify("c9", "old", disagree), ruling(1, false), verify("c10", "old"));
     expect(refused.map((r) => r.state)).toEqual(["dispute_refused"]);

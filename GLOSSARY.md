@@ -47,7 +47,7 @@ it runs it, whether each acceptance criterion has its human proof, and whether t
 decisions hold for the user. It keeps what it saw (outputs, screenshots, videos) as the proof
 that the change works, and the scripts that make them, which its next pass runs again. It does not judge the code. It gives
 no score: each item gets a **check**, and each item marked ✗ that no open remark is about becomes
-a remark. `lr verify` runs one pass, on a branch with an analysis only: it judges the owner's
+a remark, unless the user accepted it unproved and it says the same. `lr verify` runs one pass, on a branch with an analysis only: it judges the owner's
 answers to its remarks, and does not run again the evidence that passed on the same commit with
 the same steps.
 _Avoid_: intent criterion

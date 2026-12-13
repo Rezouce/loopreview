@@ -9,7 +9,7 @@ import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, overall, latest } from "../src/core/scores.ts";
 import { lastResponse, userAcceptedItems, waitingFor } from "../src/core/remarks.ts";
-import { item, itemCheck, itemOk, mediaFile, mediaPair, ownerExtrasHTML, tag, type ManifestView } from "./manifest.ts";
+import { acceptedTag, item, itemCheck, itemOk, mediaFile, mediaPair, ownerExtrasHTML, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { flash } from "./util.ts";
 import { impactCard } from "./impact.ts";
@@ -42,7 +42,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const link = intent?.link ? (/^https?:\/\//.test(intent.link) ? `<a href="${esc(intent.link)}" target="_blank" rel="noopener">${esc(intent.link)}</a>` : `<span class="mono">${esc(intent.link)}</span>`) : "";
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
-  const covered = coverage.length ? `<span class="jobv"><span class="mut">Criteria cover it</span>${itemCheck(coverage)}</span>` : "";
+  const covered = coverage.length ? `<span class="jobv"><span class="mut">Criteria cover it</span>${itemCheck(coverage)}${acceptedTag(v, "coverage:intent")}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${hasAnalysis(e) ? verdict(e) : ""}</div>
     ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">${hasAnalysis(e) ? "The owner did not say what was asked." : "No analysis of this branch yet: the reviewers judge the changes against the base alone. Write a manifest (<code>lr help manifest</code>) and record it with <code>lr analyze --manifest</code>: this tab then shows what was asked and how to check it."}</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
@@ -82,7 +82,7 @@ function proofCheck(v: ManifestView, id: string, score: number | null): string {
   if (score === null) return "";
   const shown = isCheckOk(score);
   const why = shown ? "" : notes.filter((n) => n.note).map((n) => rich(n.note)).join("<br>");
-  return `<div class="proof"><div class="proof-h">${checkTag(shown)}<span class="mut">${shown ? "Shown on the page" : "No human proof"}</span></div>${why ? `<div class="vnote">${why}</div>` : ""}</div>`;
+  return `<div class="proof"><div class="proof-h">${checkTag(shown)}<span class="mut">${shown ? "Shown on the page" : "No human proof"}</span>${acceptedTag(v, `proof:${id}`)}</div>${why ? `<div class="vnote">${why}</div>` : ""}</div>`;
 }
 
 /** The acceptance criteria: how we know the change is done, each with its human proof and the evidence that proves it. */
@@ -124,7 +124,7 @@ function evidenceHTML(m: Manifest, x: ManifestEvidence, v: ManifestView, s: RunS
   const notes = v.notes.get(`evidence:${x.id}`) ?? [];
   const run = s.runs.get(x.id);
   const proves = provedTexts(m, x);
-  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${notes.length ? `<span class="mut">Verify</span>${itemCheck(notes)}<span class="mut">Run</span>` : ""}${runTag(run, s)}<span class="mut">Expects</span><b>${rich(x.expect)}</b></div>
+  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${notes.length ? `<span class="mut">Verify</span>${itemCheck(notes)}${acceptedTag(v, `evidence:${x.id}`)}<span class="mut">Run</span>` : ""}${runTag(run, s)}<span class="mut">Expects</span><b>${rich(x.expect)}</b></div>
     ${lowNote(v, `evidence:${x.id}`)}
     <div class="look"><span class="lk">Proves</span><span>${proves.map(rich).join("<br>")}</span></div>
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>

@@ -273,7 +273,14 @@ describe("the Analysis tab", () => {
     expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
   });
 
-  it("tags a ✗ item the user accepted unproved, and only while it is ✗", () => {
+  it("marks each item's head ✓ when it holds and ✗ when it fails, never a number", () => {
+    const html = analysisHTML(page(judged), new Map());
+    expect(html).toMatch(/data-item="decision:order">\s*<summary><span class="sc s tip"[^>]*title="Holds">✓<\/span><b>Comments are listed oldest first<\/b>/);
+    expect(html).toMatch(/data-item="acceptance_criterion:empty" open data-open>\s*<summary><span class="sc s tip"[^>]*title="An empty comment is saved\.">✗<\/span><b>An empty comment is refused<\/b>/);
+    expect(html).not.toMatch(/class="sc[^"]*"[^>]*>(0|10)</);
+  });
+
+  it("tags a ✗ item the user accepted unproved, and only while it is ✗ and no later remark ends it", () => {
     const remark = { number: 1, criterion: "verify", item: "acceptance_criterion:empty", state: "dispute_accepted", ruling: "accepted", history: [] } as unknown as Remark;
     const withRemark = (result: AgentResult, remarks: Remark[]) => {
       const data = page(result);
@@ -284,6 +291,15 @@ describe("the Analysis tab", () => {
     expect(withRemark(judged, [{ ...remark, ruling: "refused" }])).not.toContain(tag);
     const holds = { ...judged, context: judged.context!.map((c) => (c.item === "acceptance_criterion:empty" ? { ...c, score: 10, note: "" } : c)) };
     expect(withRemark(holds, [remark])).not.toContain(tag);
+    // The item changed and failed again: its new remark ends the acceptance.
+    expect(withRemark(judged, [remark, { ...remark, number: 2, state: "new", ruling: null }])).not.toContain(tag);
+    // The coverage, a human proof and an evidence item say it too.
+    const accepted = (item: string) => ({ ...remark, item });
+    const proofs = { ...judged, context: [...judged.context!, { item: "proof:empty", criterion: "verify", score: 0, note: "No video." }] };
+    const all = withRemark(proofs, ["coverage:intent", "proof:empty", "evidence:empty"].map(accepted));
+    expect(all).toMatch(new RegExp(`Criteria cover it</span><span class="sc[^>]*>✗</span>${tag}`));
+    expect(all).toContain(`<span class="mut">No human proof</span>${tag}`);
+    expect(all).toMatch(new RegExp(`<span class="mut">Verify</span><span class="sc[^>]*>✗</span>${tag}<span class="mut">Run</span>`));
   });
 
   it("checks each criterion's human proof, ✓ shown or ✗ missing with what to make, and links the script that makes it", () => {

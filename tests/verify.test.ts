@@ -133,7 +133,6 @@ describe("lr verify", () => {
     expect(shown).toContain(`\n     ✗  ${`${proof.number}.`.padEnd(4)} [Verify] Human proof: f of 2 gives 4`);
     const table = (await lr("show", "--markdown")).out;
     expect(table).toMatch(new RegExp(`\\| \\[${proof.number}\\]\\([^)]+\\) \\| ✗ \\|`));
-    // So is a remark on an acceptance criterion, not only on a human proof.
     const criterion = remarks.find((x) => x.item === "acceptance_criterion:doubles")!;
     expect(table).toMatch(new RegExp(`\\| \\[${criterion.number}\\]\\([^)]+\\) \\| ✗ \\| Verify \\|`));
     expect((await lr("list")).out).toMatch(/\(verify ✗\)/);

@@ -242,13 +242,14 @@ export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.ev
 
 /**
  * What a verify item says in a manifest, to tell whether it changed: the owner's words, with the
- * evidence that proves a criterion or an invariant, its stored files aside. An item the user
+ * evidence that proves a criterion or an invariant: what it proves, and its files by the paths the
+ * owner gave, not where lr stored them. An item the user
  * accepted unproved stays accepted while it says the same.
  */
 export function itemDefinition(m: Manifest, item: string): string {
   const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
   const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
-  const steps = (list: ManifestEvidence[]) => list.map((x) => ({ how: x.how, expect: x.expect, shows: x.shows }));
+  const steps = (list: ManifestEvidence[]) => list.map((x) => ({ how: x.how, expect: x.expect, shows: x.shows, proves: x.proves, files: x.givenPaths ?? x.files }));
   switch (kind) {
     case "decision":
       return JSON.stringify(of(m.decisions));

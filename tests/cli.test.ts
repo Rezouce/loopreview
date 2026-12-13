@@ -200,7 +200,6 @@ describe("lr", () => {
     await lr("brief", "1", "--agent", "claude=bugs");
     const [reviewer] = evals.brief(1, () => "");
     const prompt = readFileSync(reviewer!.prompt, "utf8");
-    // A reviewer judges the code: its prompt asks it to check none of the manifest's items.
     expect(prompt).not.toContain("- `context`:");
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
@@ -215,7 +214,6 @@ describe("lr", () => {
     for (const cmd of ["analyze", "verify", "review", "split", "submit"]) expect(help).toMatch(new RegExp(`^ {2}lr ${cmd} `, "m"));
     expect(help).not.toMatch(/lr prepare|--acceptance-loop|round/i);
     expect(help).toContain("Each command runs one pass and stops");
-    // Verify's own help gives its two marks, and the request that loops it.
     const verifyHelp = (await lr("help", "verify")).out;
     expect(verifyHelp).toMatch(/ {6}checks that the acceptance criteria cover the request and judges the decisions, each item\n {6}✓ or ✗, with no score;/);
     expect(verifyHelp).toMatch(/To align a branch, ask your agent to "align" it/);

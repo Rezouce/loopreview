@@ -31,7 +31,7 @@ import {
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
+import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, userAcceptedItems, verdictsFor } from "./remarks.ts";
 import { MAX_SCORE, proofOf, scoreOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -199,7 +199,7 @@ export function renderRemarks(remarks: Remark[]): string {
  * does not hold. The owner finds another way to prove it; only the user takes it unproved.
  */
 const UNPROVED = `An item that no evidence proves here (its evidence cannot run, was not run, or shows nothing) does not hold: it stays ✗. Disagree with a dispute whose reason is that the item cannot be checked, and say what would prove it: another way to run its evidence, or another acceptance criterion that gives the same confidence. Only the user takes a request left unproved, when they settle the dispute.
-An item whose remark you judge fixed, or whose dispute you agree with, is ✓ in this result. When it still fails, for its first reason or another, keep its remark open (\`not_fixed\` or \`disagree\`) and say what fails now.`;
+An item whose remark you judge fixed, or whose dispute you agree with, is ✓ in this result. When it still fails, for its first reason or another, keep its remark open (the verdict that says so: \`not_fixed\`, \`disagree\` or \`holds\`, as its state allows) and say what fails now.`;
 
 /** The disputes accepted on a reviewer's criteria: closed for good, not to be raised again. */
 export const renderAccepted = (remarks: Remark[]) => remarks.map((r) => `- [${r.criterion}] ${r.title} (${remarkWhere(r)})`).join("\n");
@@ -319,13 +319,14 @@ function acceptedSection(accepted: Remark[]): string {
 
 /**
  * Verify's disputes accepted, each with its item and the failure it was about: those verify agreed
- * with hold (✓), unless the item fails anew; those the user accepted are taken as they are.
+ * with hold (✓), unless the item fails anew; those the user accepted, while no later remark ends it,
+ * are taken as they are. Each with what verify said last of its failure.
  */
-function verifyAcceptedSection(accepted: Remark[]): string {
-  if (!accepted.length) return "";
-  const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${r.detail}`;
+function verifyAcceptedSection(accepted: Remark[], inForce: Set<string>): string {
+  const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.detail}`;
   const byVerify = accepted.filter((r) => r.ruling !== "accepted");
-  const byUser = accepted.filter((r) => r.ruling === "accepted");
+  const byUser = accepted.filter((r) => r.ruling === "accepted" && inForce.has(r.item!));
+  if (!byVerify.length && !byUser.length) return "";
   return section(
     "Remarks closed for good",
     [
@@ -468,7 +469,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     intentSection(spec),
     manifestSection(m, filesDir),
     openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}\n${UNPROVED}`),
-    verifyAcceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted")),
+    verifyAcceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted"), userAcceptedItems(remarks)),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
     carried.length
       ? section(
