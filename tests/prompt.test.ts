@@ -28,7 +28,7 @@ const files: EvalFile[] = [
 const at = (path: string, line: number): Extract => ({ path, lineStart: line, lineEnd: line, side: "head", role: "problem", note: "Here.", commit: "b".repeat(40), lines: [] });
 /** A remark an earlier pass raised, in a state. */
 const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "Done."): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, harm: "breaks", reach: "normal", blocking: true, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, harm: "breaks", reach: "normal", blocking: true, title: "Wrong total", detail: "", howYouKnow: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   const raised = { at: "", by: "a1", commit: "a".repeat(40), action: "raised" as const, state: "new" as const, text: r.detail, locations: r.locations };
   const answered = state === "fixed" || state === "disputed" ? [{ at: "", by: "owner", commit: "b".repeat(40), action: `answered_${state}` as const, state, text, locations: [] }] : [];
   return { ...r, state, history: [raised, ...answered] };
@@ -129,9 +129,10 @@ describe("buildPrompt", () => {
 
   it("gives a reviewer the open remarks it was asked about, each with where it stands and the owner's answer", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
-    const remarks = [remark({ number: 1 }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
+    const remarks = [remark({ number: 1, detail: "The tax is added twice.", howYouKnow: "A total of 10 prints 12." }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
     const p = buildPrompt(spec, agent(["bugs"], [1, 2]), files, remarks);
     expect(p).toContain("## Your open remarks");
+    expect(p).toContain("  The remark: The tax is added twice.\n  How its reviewer knew: A total of 10 prints 12.\n");
     expect(p).toContain("- 1 [bugs 4/10] Wrong total (src/a.ts:3)");
     expect(p).toContain("Where it stands: fixed, to verify: the owner says it is fixed: judge the fix.");
     expect(p).toContain("The owner says it is fixed:\n  Fixed in the head.");
@@ -157,7 +158,7 @@ describe("resultSchema", () => {
     const s = resultSchema(["bugs"]) as any;
     expect(s.required).toEqual(["summary", "findings", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties.runs.items.required).toEqual(["evidence", "result", "output", "media", "script"]);
-    expect(s.properties.findings.items.required).toEqual(["criterion", "harm", "reach", "title", "detail", "fix", "locations"]);
+    expect(s.properties.findings.items.required).toEqual(["criterion", "harm", "reach", "title", "detail", "how_you_know", "fix", "locations"]);
     expect(s.properties.findings.items.properties.harm.enum).toEqual(["breaks", "misleads", "slows", "polish"]);
     expect(s.properties.findings.items.properties.reach.enum).toEqual(["normal", "maintainer", "rare"]);
     const location = s.properties.findings.items.properties.locations.items;
@@ -281,7 +282,7 @@ describe("parseResult", () => {
       {
         summary: [{ criterion: "bugs", score: 12, summary: " ok " }, { criterion: "security", score: 1, summary: "not mine" }],
         findings: [
-          { criterion: "bugs", harm: "breaks", reach: "normal", title: "Bad", detail: "d", fix: " Do it right. ", locations: [where({ line_start: 4, line_end: 3 }), where({ path: "C:\\work\\checkout\\src\\a.ts", line_start: 4, line_end: 4, side: "base", role: "context", note: "Before." })] },
+          { criterion: "bugs", harm: "breaks", reach: "normal", title: "Bad", detail: "d", how_you_know: "h", fix: " Do it right. ", locations: [where({ line_start: 4, line_end: 3 }), where({ path: "C:\\work\\checkout\\src\\a.ts", line_start: 4, line_end: 4, side: "base", role: "context", note: "Before." })] },
           { criterion: "bugs", harm: "misleads", reach: "maintainer", title: "No test", detail: "", fix: "Test it.", locations: [] },
           { criterion: "bugs", harm: "slows", reach: "rare", title: "No list", detail: "", fix: "x" },
         ],
@@ -299,7 +300,7 @@ describe("parseResult", () => {
       ["No test", []],
       ["No list", []],
     ]);
-    expect(r.findings[0]).toMatchObject({ criterion: "bugs", harm: "breaks", reach: "normal", score: 3, title: "Bad", detail: "d", fix: "Do it right." });
+    expect(r.findings[0]).toMatchObject({ criterion: "bugs", harm: "breaks", reach: "normal", score: 3, title: "Bad", detail: "d", howYouKnow: "h", fix: "Do it right." });
   });
 
   it("refuses a location it cannot read, on a finding or a refused fix, saying which and why", () => {
@@ -358,16 +359,32 @@ describe("parseResult", () => {
 });
 
 describe("resultIssues", () => {
-  it("refuses a finding with no fix, and what a reviewer writes that is too long, has a long sentence, or names a file, an id or a number", () => {
-    const finding = { criterion: "bugs", harm: "misleads" as const, reach: "normal" as const, score: 5, title: "Double counted total", detail: "The total adds the tax twice.", fix: "Add it once.", locations: [at("src/a.ts", 1)] };
+  it("refuses a finding with no fix or no way to know it, and what a reviewer writes that is too long, has a long sentence, or names a file, an id or a number", () => {
+    const finding = { criterion: "bugs", harm: "misleads" as const, reach: "normal" as const, score: 5, title: "Double counted total", detail: "The total adds the tax twice.", howYouKnow: "Two tests show the tax counted twice.", fix: "Add it once.", locations: [at("src/a.ts", 1)] };
     const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], findings: [finding], context: [], verdicts: [] };
     expect(resultIssues(ok, ["bugs"])).toEqual([]);
+    // A command in backticks counts as one word: a reviewer cannot split it.
+    const command = "Ran `npx vitest run tests/total.test.ts -t \"adds the tax once when the cart holds two items of the same product\"` and it failed on the total.";
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: command }] }, ["bugs"])).toEqual([]);
+    // A sentence does not end inside a command: its period does not split it.
+    const dotted = 'Ran `vitest -t "adds the tax. once for ' + "word ".repeat(22) + 'end"` and saw the total.';
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: dotted }] }, ["bugs"])).toEqual([]);
+    // A stray backtick leaves the sentences before it apart.
+    const stray = "One short sentence. " .repeat(8) + "It ends with a stray ` mark.";
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: stray }] }, ["bugs"])).toEqual([]);
+    // A sentence too long is quoted as the reviewer wrote it, its commands included.
+    const long = "Ran `a.b` then `c.d` " + "word ".repeat(24) + "end.";
+    expect(resultIssues({ ...ok, findings: [{ ...finding, howYouKnow: long }] }, ["bugs"])).toEqual([
+      'the `how_you_know` of the bugs finding "Double counted total" has a sentence of more than 25 words ("Ran `a.b` then `c.d` word word …"): split it',
+    ]);
     const bad = {
       ...ok,
       summary: [{ criterion: "bugs", score: 5, summary: "Same as 3.a1.2." }],
       findings: [
         { ...finding, title: "Total wrong in src/a.ts", fix: "x".repeat(201), detail: "Fix it in src/a.ts. " + "word ".repeat(26) + "end." },
         { ...finding, title: "No test", fix: " " },
+        { ...finding, title: "Taken on trust", howYouKnow: "" },
+        { ...finding, title: "Long proof", howYouKnow: "y".repeat(201) },
       ],
     };
     expect(resultIssues(bad, ["bugs"])).toEqual([
@@ -376,6 +393,8 @@ describe("resultIssues", () => {
       "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",
       "the bugs finding \"No test\" has no fix: say in one sentence what to do",
+      "the bugs finding \"Taken on trust\" has no `how_you_know`: say what you ran and what it showed, or what the code shows",
+      "the `how_you_know` of the bugs finding \"Long proof\" is longer than 200 characters",
     ]);
   });
 

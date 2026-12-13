@@ -124,7 +124,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
-  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "title" | "detail" | "fix" | "locations">, definition?: string) => {
+  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "title" | "detail" | "howYouKnow" | "fix" | "locations">, definition?: string) => {
     // Verify's remarks are items below 10: they always block. A reviewer's blocks by its criterion's rule.
     const blocking = !x.harm || !x.reach || blocksBy(ruleOf(e, x.criterion), { harm: x.harm, reach: x.reach });
     const r: Remark = { number: remarks.length + 1, ...x, blocking, agent: a.id, state: "new", ruling: null, history: [] };
@@ -154,7 +154,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
         if (c.criterion !== VERIFY || c.score >= MAX_SCORE || openItems.has(c.item) || covered(c)) continue;
-        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] }, c.definition);
+        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, howYouKnow: "", fix: "", locations: [] }, c.definition);
       }
   };
   const applyResponseOrRuling = (ev: Exclude<EvalEvent, { type: "pass" }>) => {
