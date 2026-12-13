@@ -199,8 +199,10 @@ export function renderRemarks(remarks: Remark[]): string {
  * What verify answers a dispute that says an item cannot be checked: an item no evidence proves here
  * does not hold. The owner finds another way to prove it; only the user takes it unproved.
  */
-const UNPROVED = `An item that no evidence proves here (its evidence cannot run, was not run, or shows nothing) does not hold: it stays ✗. Disagree with a dispute whose reason is that the item cannot be checked, and say what would prove it: another way to run its evidence, or another acceptance criterion that gives the same confidence. Only the user takes a request left unproved, when they settle the dispute.
-An item whose remark you judge fixed, or whose dispute you agree with, is ✓ in this result. When it still fails, for its first reason or another, keep its remark open (the verdict that says so: \`not_fixed\`, \`disagree\` or \`holds\`, as its state allows) and say what fails now.`;
+const UNPROVED = `An item that no evidence proves here (its evidence cannot run, was not run, or shows nothing) does not hold: it stays ✗. Disagree with a dispute whose reason is that the item cannot be checked, and say what would prove it: another way to run its evidence, or another acceptance criterion that gives the same confidence. Only the user takes a request left unproved, when they settle the dispute.`;
+
+/** What a verdict that closes a remark of verify says of its item: ✓, unless it still fails, and then the remark stays open. */
+const CLOSING = `An item whose remark you judge fixed, or whose dispute you agree with, is ✓ in this result. When it still fails, for its first reason or another, keep its remark open (the verdict that says so: \`not_fixed\`, \`disagree\` or \`holds\`, as its state allows) and say what fails now.`;
 
 /** The disputes accepted on a reviewer's criteria: closed for good, not to be raised again. */
 export const renderAccepted = (remarks: Remark[]) => remarks.map((r) => `- [${r.criterion}] ${r.title} (${remarkWhere(r)})`).join("\n");
@@ -392,15 +394,15 @@ Do not mark an item ✗ without a concrete reason you can state.
 Every ✗ comes with what fails, precise enough for the owner to make it ✓. lr submit refuses a ✗ without it.`,
   );
 
-/** How to write for the page; `checks`: verify, whose notes go with a ✗, where a reviewer's summary says what keeps its criterion from 10. */
-const writing = (checks: boolean) => section(
+/** How to write for the page; `isVerify`: verify, whose notes go with a ✗, where a reviewer's summary says what keeps its criterion from 10. */
+const writing = (isVerify: boolean) => section(
   "How to write",
   `Everything you write is read on the page by the owner and the user, who read it in a few seconds and may not have seen the code. Write so that they understand it at first reading:
-${checks ? "- A note on a ✗ says only what fails, then what to do to make it ✓. Not what works: the ✓ already says it." : "- A summary says only what keeps its criterion from 10, then what to do to reach 10. Not what works."}
+${isVerify ? "- A note on a ✗ says only what fails, then what to do to make it ✓. Not what works: the ✓ already says it." : "- A summary says only what keeps its criterion from 10, then what to do to reach 10. Not what works."}
 - Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
 - Say what goes wrong for the user, not how the code is built: "An empty comment is saved" rather than "validate() skips the empty-string branch".
 - No file name, no id (of a finding or an item such as evidence:e2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
-- Not what you read or ran, unless it is why ${checks ? "an item is ✗" : "a problem matters"} ("the command fails when replayed").
+- Not what you read or ran, unless it is why ${isVerify ? "an item is ✗" : "a problem matters"} ("the command fails when replayed").
 
 lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}.`,
 );
@@ -469,7 +471,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     introSection(spec, agent, checkout, { runs: true, nothingToRun: carried.length > 0 && !ids.length, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
-    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}\n${UNPROVED}`),
+    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you mark ✗ that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}\n${UNPROVED}\n${CLOSING}`),
     verifyAcceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted"), userAcceptedItems(remarks)),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
     carried.length
@@ -739,14 +741,14 @@ export function resultIssues(
   const items = manifest ? verifyItems(manifest) : [];
   return criteria.flatMap((c) => {
     const out: string[] = [];
-    const checks = c === VERIFY;
-    const verifyChecks = checks ? (r.context ?? []) : [];
+    const isVerify = c === VERIFY;
+    const verifyChecks = isVerify ? (r.context ?? []) : [];
     const summaries = r.summary.filter((s) => s.criterion === c).length;
     if (!summaries) out.push(`no summary for ${c}`);
     if (summaries > 1) out.push(`duplicate summaries for ${c}`);
     // A ✗ or a score below 10 says what fails: without it, the owner cannot fix it.
     if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary))
-      out.push(checks ? `the ${c} summary is empty, though it is ✗: say what fails` : `the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
+      out.push(isVerify ? `the ${c} summary is empty, though it is ✗: say what fails` : `the ${c} summary is empty, though ${c} is below 10: say what keeps it from 10`);
     const mute = verifyChecks.filter((x) => !isCheckOk(x.score) && !x.note).map((x) => x.item);
     if (mute.length) out.push(`${c} marks ✗ without a note saying what fails, for manifest items ${list(mute)}`);
     // What the page shows the user: plain, and short.
@@ -775,14 +777,14 @@ export function resultIssues(
       if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && remark?.locations.length)
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
       // A verify remark is its item ✗: kept open, its item cannot be ✓ in the same result; closed, it cannot be ✗.
-      const item = checks && remark?.item;
+      const item = isVerify && remark?.item;
       const mark = item ? verifyChecks.find((x) => x.item === item) : undefined;
       if (mark && KEEPS_OPEN.includes(v.verdict) && isCheckOk(mark.score))
         out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} is ✓: mark the item ✗ as the remark stands, or judge the remark fixed`);
       if (mark && !KEEPS_OPEN.includes(v.verdict) && !isCheckOk(mark.score))
         out.push(`the ${c} verdict on remark ${v.remark} closes it (${v.verdict}) while ${item} is ✗: mark the item ✓ when it holds; when it still fails, for this reason or another, keep the remark open and say what fails now`);
     }
-    if (checks && manifest) {
+    if (isVerify && manifest) {
       const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
       const unchecked = items.filter(({ item }) => !context.has(item) && !leftToUser.has(item));
       if (unchecked.length) out.push(`no ${c} check for manifest items ${list(unchecked.map(({ item }) => item))}`);

@@ -48,10 +48,13 @@ function loadFolder(dir: string): CriteriaSet {
   return makeSet(dir, names.map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") })));
 }
 
+/** A criterion file: its front matter (the fields, one per line) between two --- lines, then its guide. */
+const FRONT_MATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+
 function makeSet(dir: string, files: { name: string; text: string }[]): CriteriaSet {
   if (!files.length) throw new LrError(`${dir} holds no criterion: add one Markdown file per criterion, or remove the folder.`);
   // An older lr criteria init wrote a judges line in every file: name them all at once, not one per run.
-  const judging = files.filter(({ text }) => /^judges:/m.test(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "")).map(({ name }) => `${dir}/${name}`);
+  const judging = files.filter(({ text }) => /^\s*judges:/m.test(FRONT_MATTER.exec(text)?.[1] ?? "")).map(({ name }) => `${dir}/${name}`);
   if (judging.length) throw new LrError(`Delete the judges line of ${judging.join(", ")}: an older lr criteria init wrote it, and lr no longer reads it (only verify checks the manifest).`);
   const parsed = files.map(({ name, text }) => parseCriterion(name.slice(0, -3), text, `${dir}/${name}`));
   // Sorted by the order the files ask for, then by name (sort is stable).
@@ -68,7 +71,7 @@ export function parseCriterion(id: string, text: string, file = `${id}.md`): { c
   };
   if (!CRITERION_ID.test(id)) fail("a criterion's file name is its id: lowercase letters, digits and dashes (bugs.md).");
   if (id === VERIFY) fail("verify is LoopReview's own check (lr brief --verify), which runs before the criteria: give your criterion another file name.");
-  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
+  const m = FRONT_MATTER.exec(text);
   if (!m) fail("starts with a front matter between two --- lines (name, question).");
   const fields = new Map<string, string>();
   for (const line of m![1]!.split(/\r?\n/)) {
