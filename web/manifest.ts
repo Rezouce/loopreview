@@ -1,7 +1,7 @@
 // The manifest on the Analysis tab: what the owner provided besides the code, each item with
 // verify's check of it.
 
-import type { Manifest } from "../src/core/model.ts";
+import { ACCEPTED_UNPROVED, type Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
 import { itemOk, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
@@ -36,7 +36,7 @@ export function item(v: ManifestView, key: string, title: string, tags: string, 
 
 /** On an item verify marks ✗ that the user accepted as it is, unproved, says so; nothing on the others. */
 export const acceptedTag = (v: ManifestView, key: string) =>
-  itemOk(v.notes.get(key) ?? []) === false && v.accepted.has(key) ? tag("accepted by the user, unproved", "warn") : "";
+  itemOk(v.notes.get(key) ?? []) === false && v.accepted.has(key) ? tag(ACCEPTED_UNPROVED, "warn") : "";
 
 export const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
 

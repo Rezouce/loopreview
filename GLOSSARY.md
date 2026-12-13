@@ -47,7 +47,7 @@ it runs it, whether each acceptance criterion has its human proof, and whether t
 decisions hold for the user. It keeps what it saw (outputs, screenshots, videos) as the proof
 that the change works, and the scripts that make them, which its next pass runs again. It does not judge the code. It gives
 no score: each item gets a **check**, and each item marked ✗ that no open remark is about becomes
-a remark, unless the user accepted it unproved and it says the same. `lr verify` runs one pass,
+a remark, unless the user accepted it unproved and the owner has not rewritten it since. `lr verify` runs one pass,
 on a branch with an analysis only: it judges the owner's answers to its remarks, and does not run again the evidence that passed on the same commit with
 the same steps.
 _Avoid_: intent criterion
@@ -59,7 +59,7 @@ between. Verify's own verdict on the branch follows from them: ✓ when every it
 sort and colour it with the reviewers' scores, but never shows it as a number.
 An item no evidence proves here is ✗: verify agrees with a dispute only when the item holds, and
 marks it ✓. Only the user takes an item unproved, by accepting a dispute verify refused: the
-item stays ✗, the page says the user accepted it, and it opens no remark while it says the same.
+item stays ✗, the page says the user accepted it, and it opens no new remark until the owner rewrites it in the manifest.
 _Avoid_: verify score, verify note
 
 **Align**:

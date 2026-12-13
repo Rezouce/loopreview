@@ -648,6 +648,9 @@ export interface ContextScore {
 export const REMARK_STATES = ["new", "fixed", "verified", "fix_refused", "disputed", "dispute_accepted", "dispute_refused"] as const;
 export type RemarkState = (typeof REMARK_STATES)[number];
 
+/** How the page and lr show mark a verify item the user accepted as it is, though it fails. */
+export const ACCEPTED_UNPROVED = "accepted by the user, unproved";
+
 export const STATE_LABEL: Record<RemarkState, string> = {
   new: "new",
   fixed: "fixed, to verify",

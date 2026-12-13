@@ -6,7 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { ACCEPTED_UNPROVED, checkScore, DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { ruleText, verifyRuns, proofOf, contextNotes, itemOk, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
@@ -167,8 +167,8 @@ ${IMPACT_USAGE}
   lr settle [<id>] <remark> --accept|--refuse [--note TEXT]
       Records the user's ruling on a dispute the reviewer refused: accepted, the remark is
       closed; refused, the owner fixes it. Accepting a dispute verify refused takes its item
-      unproved: it stays ✗, and verify's verdict with it, but opens no remark while it says the
-      same.
+      unproved: it stays ✗, and verify's verdict with it, but opens no new remark until the owner
+      rewrites the item in the manifest.
 
   Without <id>, lr brief, submit, respond, settle, page and show take the evaluation of the
   current branch. From a branch, they refuse the id of another branch's evaluation, unless
@@ -470,13 +470,13 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
-        const mark = `     ${ok === null ? "–" : ok ? "✓" : "✗"}`;
+        const mark = `     ${ok === null ? "–" : checkMark(checkScore(ok))}`;
         if (ok !== false) {
           out(`${mark}  ${named}${ran}\n`);
           continue;
         }
         const remark = byItem.get(t.item);
-        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : accepted.has(t.item) ? " [accepted by the user, unproved]" : "";
+        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : accepted.has(t.item) ? ` [${ACCEPTED_UNPROVED}]` : "";
         out(`${mark}  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }
@@ -1055,7 +1055,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         const { id } = target(io, evals, idText, values["other-branch"], usage, io.out);
         const r = evals.settle(id, Number(remarkText), !!values.accept, values.note ?? "");
         const path = page(io, evals, id);
-        const unproved = values.accept && r.criterion === VERIFY ? ` Its item stays ✗, accepted by the user unproved, and so does verify's verdict: it opens no remark while it says the same.` : "";
+        const unproved = values.accept && r.criterion === VERIFY ? ` Its item stays ✗, accepted by the user unproved, and so does verify's verdict: it opens no new remark until the owner rewrites the item in the manifest.` : "";
         io.out(`Remark ${r.number} of evaluation #${id}: ${values.accept ? "dispute accepted by the user, closed" : "dispute refused by the user: the owner fixes it"}.${unproved}\nPage: ${path}\n      ${fileLink(path)}\n`);
         return 0;
       }
@@ -1129,7 +1129,7 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         else if (!list.length) io.out("No evaluation yet: run lr analyze or lr review.\n");
         else
           for (const s of list) {
-            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${c === VERIFY && v !== undefined ? checkMark(v) : v}`).join(", ");
+            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${isCheck({ criterion: c }) && v !== undefined ? checkMark(v) : v}`).join(", ");
             io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}  ${s.open} open ${s.open === 1 ? "remark" : "remarks"}\n`);
           }
         return 0;

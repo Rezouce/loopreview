@@ -35,7 +35,7 @@ describe("lr", () => {
     expect(job.out).not.toContain("Warning");
     const jobPrompt = readFileSync(/Read (.+?) and do what it says\./.exec(job.out)![1]!, "utf8");
     expect(jobPrompt).toContain("## Your check: Verify");
-    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - verify → ${item}\n`);
+    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - ${item}\n`);
     expect(jobPrompt).toContain("- `runs`: one entry per evidence item (doubles):");
     expect(jobPrompt).not.toContain("`parts`: one entry");
     expect(jobPrompt).not.toContain("`requirements`");

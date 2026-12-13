@@ -177,7 +177,7 @@ describe("resultSchema", () => {
     expect(s.required).toEqual(["summary", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties).not.toHaveProperty("findings");
     expect(s.properties.summary.items.required).toEqual(["criterion", "summary"]);
-    expect(s.properties.context.items.required).toEqual(["item", "criterion", "ok", "note"]);
+    expect(s.properties.context.items.required).toEqual(["item", "ok", "note"]);
     expect(s.properties.context.items.properties.ok).toEqual({ type: "boolean" });
     expect(s.properties.context.items.properties).not.toHaveProperty("score");
   });
@@ -534,7 +534,7 @@ describe("resultIssues", () => {
     const agent: AgentSpec = { id: "a1", runner: "claude", model: null, criteria: ["verify"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0, scripts: [{ evidence: "s", files: ["a1-s-script/.lr-runs/list.spec.ts", "a1-s-script/.lr-runs/data/list.json"] }] };
     const prompt = buildPrompt(spec, agent, [], [], { filesDir: "/f" });
     expect(prompt).toContain("Shows (its human proof): Screenshots of the list, desktop and mobile");
-    expect(prompt).toContain("  - verify → proof:sorted");
+    expect(prompt).toContain("  - proof:sorted\n");
     expect(prompt).toContain("give it in the run's `script`");
     expect(prompt).toContain("## The scripts of an earlier pass");
     expect(prompt).toContain("- s: /f/a1-s-script/.lr-runs/list.spec.ts, /f/a1-s-script/.lr-runs/data/list.json");

@@ -51,7 +51,10 @@ describe("through lr", () => {
 
   it("settles a dispute as the user said: --accept closes it, --refuse leaves it for the owner to fix, the page says so", async () => {
     const evals = await refusedDisputes();
-    expect((await lr("settle", "1", "--accept", "--note", "Right.")).out).toContain("Remark 1 of evaluation #1: dispute accepted by the user, closed");
+    const accepted = (await lr("settle", "1", "--accept", "--note", "Right.")).out;
+    expect(accepted).toContain("Remark 1 of evaluation #1: dispute accepted by the user, closed");
+    // A reviewer's remark has no item: what taking a verify item unproved does is not said.
+    expect(accepted).not.toContain("Its item stays ✗");
     expect((await lr("settle", "2", "--refuse", "--note", "Fix it.")).out).toContain("Remark 2 of evaluation #1: dispute refused by the user: the owner fixes it");
     const [one, two] = evals.remarks(evals.get(1));
     expect(one).toMatchObject({ state: "dispute_accepted", ruling: "accepted" });

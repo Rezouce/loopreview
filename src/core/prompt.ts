@@ -70,7 +70,7 @@ export function resultSchema(criteria: CriterionId[]) {
     },
   };
   // lr derives each criterion's mark: a reviewer's score from its findings, verify's check from its items.
-  const checks = criteria.includes(VERIFY) ? { context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, ok: { type: "boolean" }, note: { type: "string" } }) } } : {};
+  const checks = criteria.includes(VERIFY) ? { context: { type: "array", items: obj({ item: { type: "string" }, ok: { type: "boolean" }, note: { type: "string" } }) } } : {};
   return obj({
     summary: { type: "array", items: obj({ criterion: crit, summary: { type: "string" } }) },
     ...code,
@@ -417,7 +417,7 @@ function contextAsk(items: string[]): string {
     has("evidence") && "does the evidence pass when you run it, and show what it proves",
     has("proof") && "does what you saved show the criterion working to a reader who never ran it",
   ].filter(Boolean);
-  return `a check for each item of the owner's below, \`ok\` true (✓) or false (✗), with a note of one sentence (required on a ✗: what fails): ${questions.join("; ")}. A false claim is ✗. One entry per line:\n\n${items.map((item) => `  - ${VERIFY} → ${item}`).join("\n")}`;
+  return `a check for each item of the owner's below, \`ok\` true (✓) or false (✗), with a note of one sentence (required on a ✗: what fails): ${questions.join("; ")}. A false claim is ✗. One entry per item:\n\n${items.map((item) => `  - ${item}`).join("\n")}`;
 }
 
 const verdictsAsk = (mine: Remark[]) =>
@@ -871,7 +871,7 @@ export function parseResult(
   const items = new Set(manifest && criteria.includes(VERIFY) ? verifyItems(manifest).map((x) => x.item) : []);
   const checked: ContextScore[] = arr(r.context).flatMap((c) => {
     const item = str(c.item);
-    return items.has(item) && c.criterion === VERIFY && typeof c.ok === "boolean" ? [{ item, criterion: VERIFY, score: checkScore(c.ok), note: str(c.note) }] : [];
+    return items.has(item) && typeof c.ok === "boolean" ? [{ item, criterion: VERIFY, score: checkScore(c.ok), note: str(c.note) }] : [];
   });
   const verdicts: ResponseVerdict[] = [];
   for (const v of arr(r.verdicts)) {
