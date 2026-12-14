@@ -92,9 +92,6 @@ None of them needs another first, except verify, which judges an analysis. A rev
 result with `lr submit`, which checks it: a summary below 10 or a ✗ says what is wrong, a sentence
 has at most 25 words, and no file name, id or number.
 
-The [reference](docs/reference.md) gives how each part works: impact, the living manifest, the
-criteria and your own, answering remarks, split, the manifest, the page, and how lr stores it all.
-
 ## Installation
 
 Node.js 22 or later, and at least one agent CLI on the PATH, signed in:
@@ -148,6 +145,54 @@ A tool loops only when the request gives a condition, and each reviewer of a req
 own. On a pull request the user does not own, each tool runs once and the agent changes no code. A
 remark the owner disputes goes back to its reviewer; a refused dispute stops the loop until the
 user settles it (`lr settle`), so a wrong remark cannot make a loop endless.
+
+## Criteria
+
+What a reviewer can evaluate, by default:
+
+| Criterion            | The question the agent answers                                                          |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| Code quality         | Is the changed code easy to read and in line with the project's conventions?            |
+| Design               | Is this the simplest design that fits how the project is built?                         |
+| No new bugs          | Does the new code misbehave for some input or failure?                                  |
+| No regressions       | Does the change break something that used to work, inside or outside the repository?   |
+| Tested               | Would a test fail if someone broke this change, with no test it does not need?          |
+| Security             | Does the change open a security, privacy or supply-chain risk?                          |
+| Performance          | Does the change stay fast and light at realistic sizes?                                 |
+| UX and accessibility | Can every user understand and use what the change shows them, errors included?          |
+| Docs in sync         | Do the docs still describe what the code does?                                          |
+
+Pick only the criteria a change needs (a one-line fix rarely needs "Design"), and give them to as
+many agents as you like, each with its runner, model and reasoning level: one agent per criterion
+looks deeper, one agent for all costs less.
+
+### Your own criteria
+
+Each criterion is a Markdown file, and the files of one folder are all the criteria. LoopReview
+takes the first folder that exists: `.loopreview/criteria/` committed on the base branch, for the
+whole team; then `~/.loopreview/criteria/`, yours, for all your projects; else its own nine.
+`lr criteria init` writes the nine into `~/.loopreview/criteria/` (`--local`: into the
+repository) to start from: edit them, remove those you do not want, add your own. `lr criteria`
+lists the criteria in use and where they come from. The file's name is the criterion's id:
+
+```markdown
+---
+name: Documented
+question: Is the change documented where users look?
+blocks: breaks, misleads
+reach: normal, maintainer
+order: 8
+---
+
+Read the README and the help of every command the change touches…
+```
+
+`question` and the text below the front matter tell the agent what to look at. A reviewer gives
+no score to a remark: it says what the problem does (its harm: `breaks`, `misleads`, `slows` or
+`polish`) and who meets it (its reach: `normal` users, the `maintainer` only, or a `rare` case).
+A remark blocks when its harm is in `blocks` and its reach in `reach` (`all` lists every one,
+`blocks: none` blocks nothing); the others are minor. Without these lines, what breaks or misleads
+normal users blocks. `order` sorts the criteria.
 
 ## What the owner provides: the manifest
 
