@@ -1,4 +1,3 @@
-import { fenceFor } from "./markdown.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -6,6 +5,7 @@ import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, rating
 import { hunkCoordinates, pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
+import { fenceFor } from "./markdown.ts";
 import { LrError } from "./model.ts";
 
 export { chunksDepthFirst, isWebUrl, type Change, type Split, type SplitChunk };
