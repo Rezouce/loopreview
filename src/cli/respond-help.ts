@@ -22,7 +22,8 @@ its reviewer judges the answer, or checks whether an unanswered remark still hol
               proposed fix) | disputed (the remark is wrong, or, for a minor remark,
               the code is acceptable as is: give the reason and the evidence). There is no later:
               a promise to fix it in another change is no dispute.
-  text        required: for a fix, the commit and how you verified it; for a dispute, the reason.
+  text        required: for a fix, the commit and how you verified it, and for a fix made another
+              way, why not the proposed fix; for a dispute, the reason.
   locations   lines of the branch's head, each { path, line_start, line_end, note }: required for
               a fix of a code remark (where the fix is), optional for a dispute (the code that
               backs it) and for a verify remark. lr reads their code at the head.

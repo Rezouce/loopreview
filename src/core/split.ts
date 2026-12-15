@@ -1,3 +1,4 @@
+import { fenceFor } from "./markdown.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -452,7 +453,7 @@ export const escapeMarkdown = (text: string) =>
     .replace(/\b(www)\./gi, "$1\\.");
 
 const codeSpan = (text: string) => {
-  const fence = "`".repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
+  const fence = fenceFor(text, 1);
   return fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``;
 };
 

@@ -816,8 +816,8 @@ lr help manifest gives the format, with an example.`);
         }
         // The pass sees the analysis and the remarks as they were when it was briefed, and is judged against them.
         const files = this.diffOf({ id, baseSha: a.baseSha, headSha: a.headSha }).files;
-        // A code reviewer judges against the repository's agent guides, read at the base: the branch cannot rewrite them. Verify judges the result, not the code.
-        const conventions = a.criteria.includes(VERIFY) ? [] : loadConventions(this.root, a.baseSha, files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])));
+        // Verify judges the result, not the code: it gets no conventions.
+        const conventions = a.criteria.includes(VERIFY) ? [] : loadConventions(this.root, a.baseSha, files.flatMap((f) => [f.path, f.oldPath]));
         const prompt = buildPrompt(this.asBriefed(e, a), a, files, deriveRemarks(e, events, a.seen), {
           filesDir: this.filesDir(id),
           checkout: r.checkout,
