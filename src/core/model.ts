@@ -118,7 +118,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Is the changed code easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, file by file.
 - Names say what things are; functions do one thing and stay short.
-- Each new name for a concept the project already has uses the word the project uses for it, not the word of a wire format, an API or a library the data comes from. Search the code for the concept before judging the name: a second name for one concept is a finding, even when the new name is clear on its own.
+- Each new name for a concept the project already has uses the word the project uses for it, not the word of a wire format, an API or a library the data comes from. Search the code for the concept before judging the name: a second name for one concept is a finding, even when the new name is clear on its own. Only the code that reads or writes that format uses the format's words, where it maps them to the project's.
 - A comment is a last resort. For each comment the change adds, look for a way to do without it: a clearer name, a smaller function, a type, a test that shows the case. When one exists, it is a finding that names it, even when neighbouring files comment as much.
 - A comment that says what the code does is a finding: rewrite the code so that it says it itself. Only a reason the code cannot show stays a comment (a constraint, a trade-off, a surprising case), kept short.
 - Search the repository for duplicated rules, regexes, formatters, normalizers or helpers the change copies instead of reusing.
@@ -215,7 +215,8 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     blocks: DEFAULT_BLOCKS,
     question: "Can every user understand and use what the change shows them, errors included?",
     guide: `Use what the change shows to people: a screen, a command's output, a message.
-- Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, in dark mode when the project has one, and with empty, long, repeated and failing data. Repeated data is the same value in several items: check that the output does not say it again for each one.
+- Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, and in dark mode when the project has one.
+- Whatever it shows (a screen, an email, a command's output, a message), try it with empty, long, repeated and failing data. Repeated data is the same value in several items: check that the output does not say it again for each one.
 - Each label, message and output says what happened and what to do next, in the user's words, not the code's. An error message names the problem and the way out.
 - Accessibility: every control is reachable and labelled, focus is visible, contrast meets WCAG AA, images have a text alternative, nothing relies on colour alone.
 - The change behaves like the rest of the interface: same words, same patterns, same place for the same action.
