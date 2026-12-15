@@ -23,15 +23,30 @@ export function touchedFolders(paths: string[]): string[] {
   return [...folders].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
 }
 
-/** Git takes this many paths in one command, well under Windows' command line limit. */
-const PATHS_PER_CALL = 200;
+/** The characters of paths one git command takes: Windows refuses a command line over 32,767. */
+const CHARS_PER_CALL = 16_000;
+
+/** `paths` in groups whose total length, a space each, stays within `max` characters. */
+export function batches(paths: string[], max = CHARS_PER_CALL): string[][] {
+  const out: string[][] = [];
+  let size = 0;
+  for (const path of paths) {
+    if (!out.length || size + path.length + 1 > max) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1)!.push(path);
+    size += path.length + 1;
+  }
+  return out;
+}
 
 /** The agent guides of the root and of the folders `paths` lie in, as they are at `commit`: the root's first. */
 export function loadConventions(root: string, commit: string, paths: string[]): ConventionFile[] {
   const wanted = touchedFolders(paths).flatMap((folder) => CONVENTION_FILES.map((name) => (folder ? `${folder}/${name}` : name)));
   const blobs = new Map<string, string>();
-  for (let i = 0; i < wanted.length; i += PATHS_PER_CALL) {
-    const out = git(root, ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", commit, "--", ...wanted.slice(i, i + PATHS_PER_CALL)]);
+  for (const batch of batches(wanted)) {
+    const out = git(root, ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", commit, "--", ...batch]);
     for (const entry of out.split("\0")) {
       // A file only: a link could point anywhere, a folder named AGENTS.md holds no rules.
       const match = /^100(?:644|755) blob ([a-f0-9]+)\t(.+)$/.exec(entry);
