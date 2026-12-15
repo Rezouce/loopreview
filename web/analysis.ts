@@ -126,7 +126,6 @@ function assumptionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): 
 
 /** The decisions: each choice with why, those that depart from the intent marked; verify checks whether each holds. */
 function decisionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): string {
-  // A departure that rests on an agreement verify could not check waits for the user: verify does not check it.
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
