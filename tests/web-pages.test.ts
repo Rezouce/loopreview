@@ -247,7 +247,7 @@ describe("the Analysis tab", () => {
     // An assumption shows what backs it; one nothing backs waits for the user, and says why it matters.
     expect(html).toMatch(/data-item="assumption:known">\s*<summary><b>Readers know the article&#39;s title<\/b><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Source<\/span><div>The title heads every page<\/div>/);
     const unbacked = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["assumption:mail"] }), new Map());
-    expect(unbacked).toMatch(/data-item="assumption:mail">\s*<summary><b>Readers read the reply emails<\/b><span class="tag warn">to confirm by you<\/span><\/summary>\s*<div class="mbody"><div class="vnote">Nothing in the branch or the request backs it: confirm it is true/);
+    expect(unbacked).toMatch(/data-item="assumption:mail" open data-open>\s*<summary><b>Readers read the reply emails<\/b><span class="tag warn">to confirm by you<\/span><\/summary>\s*<div class="mbody"><div class="vnote">Nothing in the branch or the request backs it: confirm it is true/);
     // One the branch contradicts is ✗, with verify's note on what says otherwise.
     const wrong = analysisHTML(page({ summary: [{ criterion: "verify", score: 0, summary: "x" }], findings: [], verdicts: [], context: [{ item: "assumption:known", score: 0, note: "Comments show no title." }], unconfirmed: [] }), new Map());
     expect(wrong).toMatch(/data-item="assumption:known" open data-open>\s*<summary>.*✗.*<b>Readers know the article&#39;s title<\/b>.*<div class="vnote">Comments show no title\.<\/div>/s);

@@ -113,7 +113,7 @@ function assumptionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): 
           const key = `assumption:${x.id}`;
           const confirm = toConfirm.has(key);
           const why = confirm ? `<div class="vnote">Nothing in the branch or the request backs it: confirm it is true, or the change may miss its users.</div>` : lowNote(v, key);
-          return item(v, key, x.what, confirm ? TO_CONFIRM : "", `${why}${x.source ? row("Source", x.source) : ""}`);
+          return item(v, key, x.what, confirm ? TO_CONFIRM : "", `${why}${x.source ? row("Source", x.source) : ""}`, "", confirm);
         })
         .join("")
     : `<p class="mut">The owner states no assumption about the users or the domain.</p>`;
@@ -126,8 +126,9 @@ function decisionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): st
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
-          const tags = (d.departs ? tag("departs from the intent", "warn") : "") + (d.departs && toConfirm.has(`decision:${d.id}`) ? TO_CONFIRM : "");
-          return item(v, `decision:${d.id}`, d.what, tags, `${lowNote(v, `decision:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`);
+          const confirm = d.departs && toConfirm.has(`decision:${d.id}`);
+          const tags = (d.departs ? tag("departs from the intent", "warn") : "") + (confirm ? TO_CONFIRM : "");
+          return item(v, `decision:${d.id}`, d.what, tags, `${lowNote(v, `decision:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`, "", confirm);
         })
         .join("")
     : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no decision of their own.</p>`;
