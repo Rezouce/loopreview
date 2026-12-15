@@ -56,6 +56,15 @@ describe("itemDefinition", () => {
     const stored = ev({ files: ["files/run-1.sh"], givenPaths: ["run.sh"] });
     expect(def(stored)).toBe(def(m));
   });
+
+  it("changes with an assumption's words or its source: an assumption the user accepted unproved is judged again once rewritten", () => {
+    const m = validateManifest(full).manifest!;
+    const def = (x: typeof m) => itemDefinition(x, "assumption:fast");
+    const rewrite = (patch: object) => ({ ...m, assumptions: m.assumptions.map((x) => (x.id === "fast" ? { ...x, ...patch } : x)) });
+    expect(def(m)).toBe(def(rewrite({})));
+    expect(def(rewrite({ what: "Users run f on large inputs" }))).not.toBe(def(m));
+    expect(def(rewrite({ source: "The logs" }))).not.toBe(def(m));
+  });
 });
 
 describe("validateManifest", () => {
@@ -131,6 +140,8 @@ describe("validateManifest", () => {
     const refusals = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
     expect(refusals({ acceptance_criteria: [], evidence: [] })).toEqual(["acceptance_criteria needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done"]);
     // The owner says what must keep working, what the change takes for true and which choices shaped it, even when nothing.
+    // A misspelled field of an assumption is refused, not dropped.
+    expect(refusals({ assumptions: [{ what: "Readers know the file", sorce: "The ticket" }] }).map((x) => x.split(" (")[0])).toEqual(["assumptions[0].sorce unknown field"]);
     expect(refusals({ invariants: undefined, assumptions: undefined, decisions: undefined }).map((x) => x.split(" ")[0])).toEqual(["invariants", "assumptions", "decisions"]);
     expect(refusals({ invariants: null, decisions: null }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
     // A misspelt field is refused, not dropped: a decision that meant to depart would lose its check.

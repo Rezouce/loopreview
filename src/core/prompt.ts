@@ -811,7 +811,7 @@ export function resultIssues(
       if (checkedTwice.length) out.push(`duplicate ${c} checks for manifest items ${list(checkedTwice.map(({ item }) => item))}`);
       const ran = counts((r.runs ?? []).map((x) => x.evidence));
       const left = manifest.evidence.filter((x) => !ran.has(x.id)).map((x) => x.id);
-      const proven = (r.unconfirmed ?? []).filter((item) => manifest.decisions.find((d) => `decision:${d.id}` === item)?.agreed).map((item) => item.slice("decision:".length));
+      const proven = manifest.decisions.filter((d) => d.agreed && leftToUser.has(`decision:${d.id}`)).map((d) => d.id);
       if (proven.length) out.push(`the decisions ${list(proven)} give where the requester agreed: check them, ✗ when the evidence does not say so`);
       if (left.length) out.push(`no run for the evidence ${list(left)}`);
       const twice = manifest.evidence.filter((x) => ran.get(x.id)! > 1).map((x) => x.id);

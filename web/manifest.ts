@@ -25,7 +25,7 @@ export function itemCheck(list: Note[]): string {
 }
 
 /** One item: verify's check (none before verify checked it, the reasons on hover), its title, and its body, folded unless it is ✗ or waits for the user (`toConfirm`). `lead` goes before the check (a change's kind). */
-export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = "", toConfirm = false): string {
+export function item(v: ManifestView, key: string, title: string, tags: string, body: string, { lead = "", toConfirm = false } = {}): string {
   const list = v.notes.get(key) ?? [];
   const failing = itemOk(list) === false;
   const open = v.open.get(key) ?? (failing || toConfirm);

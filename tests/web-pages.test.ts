@@ -247,7 +247,10 @@ describe("the Analysis tab", () => {
     // An assumption shows what backs it; one nothing backs waits for the user, and says why it matters.
     expect(html).toMatch(/data-item="assumption:known">\s*<summary><b>Readers know the article&#39;s title<\/b><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Source<\/span><div>The title heads every page<\/div>/);
     const unbacked = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["assumption:mail"] }), new Map());
-    expect(unbacked).toMatch(/data-item="assumption:mail" open data-open>\s*<summary><b>Readers read the reply emails<\/b><span class="tag warn">to confirm by you<\/span><\/summary>\s*<div class="mbody"><div class="vnote">Nothing in the branch or the request backs it: confirm it is true/);
+    expect(unbacked).toMatch(/data-item="assumption:mail" open data-open>\s*<summary><b>Readers read the reply emails<\/b><span class="tag warn">to confirm by you<\/span><\/summary>\s*<div class="mbody"><div class="vnote">Nothing in the branch or the request backs it: the change may miss its users if it is false\. Tell the agent that wrote the analysis whether it is true/);
+    // One with a source that does not back it says so, above that source.
+    const sourced = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["assumption:known"] }), new Map());
+    expect(sourced).toMatch(/<div class="vnote">Its source does not show it, and nothing else in the branch or the request backs it: .*?<\/div><div class="crow"><span class="lk">Source<\/span><div>The title heads every page/);
     // One the branch contradicts is ✗, with verify's note on what says otherwise.
     const wrong = analysisHTML(page({ summary: [{ criterion: "verify", score: 0, summary: "x" }], findings: [], verdicts: [], context: [{ item: "assumption:known", score: 0, note: "Comments show no title." }], unconfirmed: [] }), new Map());
     expect(wrong).toMatch(/data-item="assumption:known" open data-open>\s*<summary>.*✗.*<b>Readers know the article&#39;s title<\/b>.*<div class="vnote">Comments show no title\.<\/div>/s);
@@ -256,6 +259,9 @@ describe("the Analysis tab", () => {
     expect(analysisHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
     const left = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["decision:order"] }), new Map());
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the intent</span><span class="tag warn">to confirm by you</span>');
+    // It waits for the user: open, saying what to confirm and how, while the others stay folded.
+    expect(left).toMatch(/data-item="decision:order" open data-open>.*?<div class="vnote">Its reason is the requester&#39;s agreement, and nothing shows they agreed\. Tell the agent/s);
+    expect(left).toMatch(/data-item="decision:db">/);
     expect(left).not.toMatch(/Readers read the reply emails<\/b><span class="tag warn">to confirm by you/);
     expect(left).toContain('<span class="mut">Verify</span><span class="sc  tip" style="--h:135" title="Holds">✓</span>');
   });

@@ -105,6 +105,9 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
 
 const TO_CONFIRM = tag("to confirm by you", "warn");
 
+/** Why an item waits for the user, and how they answer: the page is static, the agent records the answer in the manifest. */
+const confirmNote = (why: string) => `<div class="vnote">${esc(why)} Tell the agent that wrote the analysis whether it is true: it records your answer and changes what rests on it.</div>`;
+
 /** The assumptions: what the owner takes for true about the users or the domain; verify checks what backs each, and leaves one nothing backs to the user. */
 function assumptionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): string {
   const body = m.assumptions.length
@@ -112,8 +115,9 @@ function assumptionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): 
         .map((x) => {
           const key = `assumption:${x.id}`;
           const confirm = toConfirm.has(key);
-          const why = confirm ? `<div class="vnote">Nothing in the branch or the request backs it: confirm it is true, or the change may miss its users.</div>` : lowNote(v, key);
-          return item(v, key, x.what, confirm ? TO_CONFIRM : "", `${why}${x.source ? row("Source", x.source) : ""}`, "", confirm);
+          const unbacked = x.source ? "Its source does not show it, and nothing else in the branch or the request backs it" : "Nothing in the branch or the request backs it";
+          const why = confirm ? confirmNote(`${unbacked}: the change may miss its users if it is false.`) : lowNote(v, key);
+          return item(v, key, x.what, confirm ? TO_CONFIRM : "", `${why}${x.source ? row("Source", x.source) : ""}`, { toConfirm: confirm });
         })
         .join("")
     : `<p class="mut">The owner states no assumption about the users or the domain.</p>`;
@@ -126,9 +130,10 @@ function decisionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): st
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
-          const confirm = d.departs && toConfirm.has(`decision:${d.id}`);
+          const confirm = toConfirm.has(`decision:${d.id}`);
           const tags = (d.departs ? tag("departs from the intent", "warn") : "") + (confirm ? TO_CONFIRM : "");
-          return item(v, `decision:${d.id}`, d.what, tags, `${lowNote(v, `decision:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`, "", confirm);
+          const why = confirm ? confirmNote("Its reason is the requester's agreement, and nothing shows they agreed.") : lowNote(v, `decision:${d.id}`);
+          return item(v, `decision:${d.id}`, d.what, tags, `${why}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`, { toConfirm: confirm });
         })
         .join("")
     : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no decision of their own.</p>`;

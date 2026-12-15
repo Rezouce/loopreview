@@ -35,8 +35,8 @@ export const LINE_MAX = 160;
 export const REQUEST_MAX = 400;
 /** What helps to judge the change but cannot be checked in the branch: a short paragraph. */
 export const CONTEXT_MAX = 1000;
-/** Where the requester agreed to a decision: a link, or their words. */
-export const AGREED_MAX = 600;
+/** Someone's words or a link, quoted as given: where the requester agreed to a decision, what backs an assumption. */
+export const QUOTE_MAX = 600;
 /** An evidence item's steps: enough to run it without guessing. */
 export const HOW_MAX = 600;
 export const MEDIA_EXT = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"];
@@ -121,7 +121,7 @@ function readAssumptions(r: Reader, raw: Obj): ManifestAssumption[] {
       id: r.id(o, "assumptions", i, "a"),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       // A link or someone's words, quoted as they are, like agreed: not checked for plain English.
-      source: r.str(o, "source", path, { max: AGREED_MAX }) || null,
+      source: r.str(o, "source", path, { max: QUOTE_MAX }) || null,
     };
   });
 }
@@ -135,7 +135,7 @@ function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
       // The requester's words or a link, quoted as they are: not checked for plain English.
-      agreed: r.str(o, "agreed", path, { max: AGREED_MAX }) || null,
+      agreed: r.str(o, "agreed", path, { max: QUOTE_MAX }) || null,
       departs: r.bool(o, "departs", path),
     };
   });

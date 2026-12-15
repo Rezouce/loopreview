@@ -1,4 +1,4 @@
-import { AGREED_MAX, CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SHORT_MAX, TITLE_MAX } from "../core/manifest.ts";
+import { CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, QUOTE_MAX, REQUEST_MAX, SENTENCE_MAX, SHORT_MAX, TITLE_MAX } from "../core/manifest.ts";
 
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
@@ -135,7 +135,7 @@ Fields:
                   why, id
   assumptions[]   required, empty when the change rests on none: what (required, one sentence:
                   what the change takes for true about its users or the domain), source (what
-                  backs it: a link, data, someone's words, ${AGREED_MAX} characters at most), id
+                  backs it: a link, data, someone's words, ${QUOTE_MAX} characters at most), id
   decisions[]     required, empty when the change does what was asked, as asked: what (required,
                   one sentence), why (required), departs (true when it departs from the intent),
                   agreed (where the requester agreed: a link or their words; a departure whose

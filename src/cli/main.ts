@@ -186,7 +186,8 @@ ${IMPACT_USAGE}
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
   lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with its
-                              check (✓ or ✗) of each assumption and decision, the coverage, each criterion and its
+                              check (✓ or ✗, ? when left to the user to confirm) of each
+                              assumption and decision, the coverage, each criterion and its
                               human proof, each invariant and each evidence run, then the remarks
                               by who acts next: those the user settles, those to fix, worst
                               first, each with its number, state, problem, how its reviewer knows

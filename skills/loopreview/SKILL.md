@@ -466,7 +466,9 @@ Dispute 7 waits for your ruling: accept it or refuse it.
   whose agreement it could not see), in a few words each. When the user answers, change the
   manifest and run `lr analyze --manifest <file>` again: an assumption they confirm gets their
   words in `source` (a decision, in `agreed`), so that verify does not ask again; one they say is
-  false is rewritten or removed, with the criteria that rest on it, and the change follows.
+  false is rewritten or removed, with the criteria that rest on it, and the change follows. Then
+  run one verify pass (step 4): a new analysis sets aside verify's earlier checks, and the page
+  shows none until verify judges it.
 
 Then stop. Without a condition in the request, do not fix anything and do not start another
 pass until the user asks. When they ask for one, run it as step 5 does, once.
