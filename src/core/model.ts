@@ -118,6 +118,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Is the changed code easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, file by file.
 - Names say what things are; functions do one thing and stay short.
+- Each new name for a concept the project already has uses the word the project uses for it, not the word of a wire format, an API or a library the data comes from. Search the code for the concept before judging the name: a second name for one concept is a finding, even when the new name is clear on its own. Only the code that reads or writes that format uses the format's words, where it maps them to the project's.
 - A comment is a last resort. For each comment the change adds, look for a way to do without it: a clearer name, a smaller function, a type, a test that shows the case. When one exists, it is a finding that names it, even when neighbouring files comment as much.
 - A comment that says what the code does is a finding: rewrite the code so that it says it itself. Only a reason the code cannot show stays a comment (a constraint, a trade-off, a surprising case), kept short.
 - Search the repository for duplicated rules, regexes, formatters, normalizers or helpers the change copies instead of reusing.
@@ -125,7 +126,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Flag deprecated APIs, options or CI actions that emit warnings or rely on deprecated runtimes.
 - The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
 - Run the project's linters and type checker when it has them.
-- Code that will lead its next maintainer into a bug misleads the maintainer: two copies of one rule (a change to one will miss the other), a detached or false comment, an unsafe cast hiding missing validation, a name that says the opposite of what the code does. A comment the code could do without, a name to sharpen, a blank line: polish.`,
+- Code that will lead its next maintainer into a bug misleads the maintainer: two copies of one rule (a change to one will miss the other), a detached or false comment, an unsafe cast hiding missing validation, a name that says the opposite of what the code does, two names for one concept (a search for one misses the other). A comment the code could do without, a name to sharpen, a blank line: polish.`,
   },
   {
     id: "design",
@@ -137,6 +138,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - The simplest design that does the job wins. Each moving part the change adds (a module, a layer, an abstraction, an option, a dependency) is needed now: no interface with a single implementation, no wrapper that only forwards, no setting for a single value. Could fewer parts or fewer lines reach the same result, or something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job. Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not. A new dependency must earn its place.
 - Each new piece of code sits in the module whose job it is, and a module does not take on a second job. Split a module when a second job appears, not ahead of it.
+- A rule the change enforces (a check, a computed value, a status, a default) belongs to one place. When the change applies it at several call sites (two constructors, two handlers, two commands), find the place they all go through that should hold it (a shared constructor, the type itself, one function), and name it. Quality reports the copies; judge where the rule belongs.
 - Dependencies follow the project's layers: the core does not import the interface, a library does not import the app. No cycle appears between modules. A module exposes what its callers need, not its internals.
 - A dependency in the wrong direction, a second pattern for a concern the project already handles, or a copy of a rule that can drift from the original misleads the maintainer: the next change follows the wrong one. A part the change does not need, or a helper in the wrong module, slows them: name what to remove, or where the code should go, and what it gains. A shorter way to write the same thing: polish.`,
   },
@@ -213,7 +215,8 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     blocks: DEFAULT_BLOCKS,
     question: "Can every user understand and use what the change shows them, errors included?",
     guide: `Use what the change shows to people: a screen, a command's output, a message.
-- Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, in dark mode when the project has one, and with empty, long and failing data.
+- Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, and in dark mode when the project has one.
+- Whatever it shows (a screen, an email, a command's output, a message), try it with empty, long, repeated and failing data. Repeated data is one value shared by several items (the same invalid reference in several transactions): what holds for all of them is said once, not again in each item. A value that belongs to each item, such as a status column, may repeat.
 - Each label, message and output says what happened and what to do next, in the user's words, not the code's. An error message names the problem and the way out.
 - Accessibility: every control is reachable and labelled, focus is visible, contrast meets WCAG AA, images have a text alternative, nothing relies on colour alone.
 - The change behaves like the rest of the interface: same words, same patterns, same place for the same action.
