@@ -10,10 +10,11 @@ decides when to stop. You read the user's request, turn it into a chain of calls
 loops it asks for, with its stop condition.
 
 - **analyze** (`lr analyze`): records what was asked (the intent) and how to see it is done (the
-  acceptance criteria, the invariants, the decisions, the evidence) from a manifest you write. It
-  runs no agent.
+  acceptance criteria, the invariants, the assumptions, the decisions, the evidence) from a
+  manifest you write. It runs no agent.
 - **verify** (`lr verify`): an agent checks that the change does what was asked. It runs the
-  evidence, checks that the criteria cover the request and judges the decisions. It gives no
+  evidence, checks that the criteria cover the request and judges the assumptions and the
+  decisions. It gives no
   score: each item is ✓ or ✗, and each ✗ is a remark that blocks, unless the user accepted the
   item unproved (`lr settle`). Its verdict is ✓ when every item is. It does not judge the code. It needs an analysis.
 - **review** (`lr review`, or `lr brief` for several reviewers at once): an agent reports the
@@ -105,7 +106,7 @@ Skip this step when the chain has no analyze.
 
 Write the manifest, a JSON file kept outside the repository (so you don't commit it). Run
 `lr help manifest` for the format and a full example. On a pull request that is not the user's,
-write it from the pull request's description, its linked issue and its diff. It answers five
+write it from the pull request's description, its linked issue and its diff. It answers six
 questions, for a user who has not seen the code:
 
 - `intent`: why does the change exist? `request` is what was asked, as it was asked: the issue,
@@ -120,6 +121,16 @@ questions, for a user who has not seen the code:
 - `invariants` (required, an empty list when there is none): what must the change not break?
   Each `what` is behaviour that must still hold (a reader who is not signed in still sees the
   article), with an optional `why`.
+- `assumptions` (required, an empty list when there is none): what does the change take for
+  true about its users or the domain, that the branch cannot show? Before writing the criteria,
+  ask who meets the change and what they know: who gets the message, what names they know, how
+  they use the product, what a rule of the trade says. Write an assumption for each such belief a
+  criterion rests on: "the email names the file" assumes that the people who get it know that
+  file. `what` says it in one sentence; `source` says what backs it (a link, data, the user's
+  words), when something does. Verify looks for what backs it in the branch and the intent: one
+  that nothing backs goes to the user to confirm, so that a wrong belief does not steer the whole
+  review. Not the `context` (what helps to judge, with nothing to confirm), not a criterion (what
+  the change does).
 - `decisions` (required, an empty list when there is none): which choices and trade-offs shaped
   the change? A gap the request left ("too long" means 2,000 characters), a technical choice, a
   trade-off accepted for a first version, something kept as is. `what` says it in one sentence;
@@ -403,7 +414,8 @@ Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
    too, or disputed when the code is acceptable as is, saying why. There is no later: never leave
    a remark for a TODO, an issue or a follow-up change. Fix only what the remark is about.
    A verify remark may call for a change of the manifest instead (a missing criterion or
-   evidence, an undeclared departure). An item that cannot be checked here (its evidence cannot
+   evidence, an undeclared departure, an assumption the branch contradicts, with the criteria
+   that rest on it). An item that cannot be checked here (its evidence cannot
    run) is no reason to dispute: verify refuses it. Find another way to prove it, or another
    acceptance criterion that gives the same confidence; when there is none, dispute it, and the
    refused dispute stops the loop for the user to take the request unproved or not.
@@ -414,8 +426,8 @@ Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
    the head where the fix is, required for a fix of a code remark, or the code that backs a
    dispute). It refuses the whole file when one answer names a remark that does not exist or is
    closed, disputes a refused dispute, or gives a fix no location, and says what to change. When
-   the branch has an analysis, add to the manifest the criteria, invariants, decisions and
-   evidence the fixes call for, and run `lr analyze --manifest <file>` again.
+   the branch has an analysis, add to the manifest the criteria, invariants, assumptions,
+   decisions and evidence the fixes call for, and run `lr analyze --manifest <file>` again.
 5. **Run this tool's next pass**, with the same agent (step 4), without waiting for the other
    agents of the request: each one's loop goes on at its own pace. Write the user one line, not a
    question: `#13 Tested: 2 to fix, answered (1 fixed, 1 disputed), next pass started`.
@@ -449,7 +461,9 @@ Dispute 7 waits for your ruling: accept it or refuse it.
 - The table holds every remark but the fixed and verified ones (the page keeps them), the open
   ones first, minor ones included, then the closed ones; each number links to the remark's page. Copy it as is: do not shorten it, translate it or
   reorder it. Verify's items marked ✗ are in `lr show`: name them.
-- The last line says what waits for the user: a dispute to settle by its number, a decision.
+- The last line says what waits for the user: a dispute to settle by its number, a decision, and
+  each item verify left to confirm (`?` in `lr show`: an assumption nothing backs, a departure
+  whose agreement it could not see), in a few words each.
 
 Then stop. Without a condition in the request, do not fix anything and do not start another
 pass until the user asks. When they ask for one, run it as step 5 does, once.

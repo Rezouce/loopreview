@@ -49,7 +49,7 @@ export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<
   return results.includes("fail") ? "fail" : results.includes("pass") ? "pass" : results.includes("not_run") ? "not_run" : "waiting";
 }
 
-/** The departing decisions verify left to the user: their reason rests on an agreement it could not check. */
+/** The items verify left to the user, as `<kind>:<id>`: departing decisions resting on an agreement it could not check, assumptions nothing backs. */
 export const unconfirmed = (e: Evaluation): Set<string> => new Set(verifyAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
 export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(VERIFY));
 

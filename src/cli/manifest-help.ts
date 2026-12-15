@@ -1,14 +1,14 @@
-import { CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SHORT_MAX, TITLE_MAX } from "../core/manifest.ts";
+import { AGREED_MAX, CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SHORT_MAX, TITLE_MAX } from "../core/manifest.ts";
 
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
-Pass it with lr analyze --manifest manifest.json. The agents read it: verify
-checks its criteria, invariants, decisions and evidence ✓ or ✗ (the diagrams and the files are
-context), the reviewers read it to judge the code, and the evaluation page
-shows it with verify's checks. It is a claim the agents check against the code, so write what
+Pass it with lr analyze --manifest manifest.json. The agents read it: verify checks its
+criteria, invariants, assumptions, decisions and evidence ✓ or ✗ (the diagrams and the files
+are context), the reviewers read it to judge the code, and the evaluation page shows it with
+verify's checks. It is a claim the agents check against the code, so write what
 is true.
 
-It answers five questions, for a user who has not seen the code and reads the page in a minute:
+It answers six questions, for a user who has not seen the code and reads the page in a minute:
 
 1. Intent: why does the change exist? The request, as it was asked (an issue, a ticket, the
    first prompt), kept short, with a link to where it was made; not what the branch does. Then
@@ -18,12 +18,20 @@ It answers five questions, for a user who has not seen the code and reads the pa
    can do. Together they cover the intent: verify names a missing one.
 3. Invariants: what must the change not break? Behaviour that must still hold after it. An empty
    list when nothing must keep working.
-4. Decisions: which choices and trade-offs shaped it? A gap the request left, a technical choice,
+4. Assumptions: what does the change take for true about its users or the domain, that the
+   branch cannot show? Who gets a message and what they already know, how they use the product,
+   what a rule of the trade says. Write one whenever a criterion rests on it: "the email names
+   the file" assumes that the people who get it know that file. Give its source when something
+   backs it (a link, data, someone's words). Verify looks for what backs each one in the branch
+   and the intent: one that nothing backs goes to the user to confirm, so a wrong one does not
+   steer the whole review. Not the context (what helps to judge, with nothing to confirm) and not
+   a criterion (what the change does). An empty list when the change rests on none.
+5. Decisions: which choices and trade-offs shaped it? A gap the request left, a technical choice,
    a trade-off, something kept as is, each with why. A decision that departs from the intent
    (the request asked for something else) says so with departs: true; a reason that rests on the
    requester's agreement then needs it in agreed, or the user is asked to confirm it. An empty
    list when the change does what was asked, as asked.
-5. Evidence: what proves that it works? Each item names the criteria and invariants it proves,
+6. Evidence: what proves that it works? Each item names the criteria and invariants it proves,
    how to run it (a command, a test, steps in the app) and what one should see. Every criterion
    and every invariant needs evidence; for an invariant, a test that already exists will do.
    Every criterion also needs a human proof: evidence whose shows says what a reader will see on
@@ -57,6 +65,10 @@ items without one get one (d1, e1…).
   "invariants": [
     { "id": "anonymous", "what": "A reader who is not signed in still sees the article",
       "why": "Most readers never sign in." }
+  ],
+  "assumptions": [
+    { "id": "signed-in", "what": "Readers who want to comment already have an account",
+      "source": "Most readers who write to support are signed in: https://stats.example/support" }
   ],
   "decisions": [
     { "id": "order", "what": "Comments are listed oldest first, not newest first", "departs": true,
@@ -105,7 +117,8 @@ The owner's answers to the remarks are not part of the manifest: lr respond reco
 help respond). A new lr analyze replaces the analysis and keeps the remarks and responses.
 
 Who checks what: verify checks the acceptance criteria and whether they cover the intent, each
-criterion's human proof, the invariants, the decisions and the evidence. An undeclared departure
+criterion's human proof, the invariants, the assumptions, the decisions and the evidence. An
+assumption nothing backs, like a departure whose agreement is not shown, is for the user to confirm. An undeclared departure
 is a ✗ on the coverage. The diagrams and the files are context: every agent reads them, none checks them.
 
 Fields:
@@ -120,6 +133,9 @@ Fields:
                   do, one sentence), id
   invariants[]    required, empty when nothing must keep working: what (required, one sentence),
                   why, id
+  assumptions[]   required, empty when the change rests on none: what (required, one sentence:
+                  what the change takes for true about its users or the domain), source (what
+                  backs it: a link, data, someone's words, ${AGREED_MAX} characters at most), id
   decisions[]     required, empty when the change does what was asked, as asked: what (required,
                   one sentence), why (required), departs (true when it departs from the intent),
                   agreed (where the requester agreed: a link or their words; a departure whose
@@ -140,7 +156,7 @@ Fields:
                  edges[]  from and to (required), label, status, type (flow): next | branch | back
   files[]      path (required), id, title, caption: any document (spec, log, PDF…)
 
-The page is read at a glance: a criterion's, an invariant's and a decision's what hold ${SENTENCE_MAX}
-characters at most; a decision's why, an invariant's why and an expect ${LINE_MAX}; the intent's why ${SHORT_MAX};
+The page is read at a glance: a criterion's, an invariant's, an assumption's and a decision's
+what hold ${SENTENCE_MAX} characters at most; a decision's why, an invariant's why and an expect ${LINE_MAX}; the intent's why ${SHORT_MAX};
 titles ${TITLE_MAX}, captions ${SHORT_MAX}. Lists hold ${LIST_MAX} items at most; files 50 MB at most.
 `;

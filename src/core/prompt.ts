@@ -124,6 +124,11 @@ export function renderManifest(m: Manifest, filesDir: string): string {
     "None, the owner says.",
   );
   sectionOrNone(
+    "Assumptions: what the owner takes for true about the users or the domain",
+    m.assumptions.map((x) => `- assumption:${x.id}: ${x.what}${x.source ? `\n  What backs it, the owner says: ${x.source}` : ""}`),
+    "None, the owner says.",
+  );
+  sectionOrNone(
     "Decisions: the choices and trade-offs that shaped it",
     m.decisions.map((d) => `- decision:${d.id}${d.departs ? " (departs from the intent)" : ""}: ${d.what}\n  Why: ${d.why}${d.agreed ? `\n  Where the requester agreed: ${d.agreed}` : ""}`),
     "None, the owner says: the change does what the request asks, as it asks it.",
@@ -417,6 +422,7 @@ function contextAsk(items: string[]): string {
   if (!items.length) return "an empty list: the owner provided nothing besides the code.";
   const has = (kind: string) => items.some((i) => i.startsWith(`${kind}:`));
   const questions = [
+    has("assumption") && "does something in the branch or the intent back the assumption",
     has("decision") && "does the decision hold",
     has("coverage") && "do the acceptance criteria cover the intent, each criterion and invariant proved by evidence that passed",
     has("acceptance_criterion") && "did evidence that proves the criterion pass and show it working",
@@ -460,7 +466,7 @@ and run it again, until it takes it. Then end with one line saying it is handed 
 }
 
 /**
- * Verify's prompt: the intent, the owner's criteria, invariants, decisions and evidence, and how to run the evidence.
+ * Verify's prompt: the intent, the owner's criteria, invariants, assumptions, decisions and evidence, and how to run the evidence.
  * No code to score and no finding: other reviewers judge the code.
  */
 function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], remarks: Remark[], opts: PromptOptions): string {
@@ -514,9 +520,9 @@ Follow the steps as written. When they leave something out, do what a reader wou
     writing(true),
     section(
       "What to return",
-      `- \`summary\`: one entry, criterion ${VERIFY}: one or two sentences on whether the request is met: when an item is ✗, what fails (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
+      `- \`summary\`: one entry, criterion ${VERIFY}: one or two sentences on whether the request is met: when an item is ✗, what fails (an assumption the branch contradicts, a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
 - \`context\`: ${contextAsk(items)}
-- \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave them out of \`context\`. An empty list when there is none.
+- \`unconfirmed\`: the items you leave to the user, as \`decision:<id>\` or \`assumption:<id>\`: the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it, and the assumptions that nothing in the branch or the intent backs or contradicts. Leave them out of \`context\`. An empty list when there is none.
 - \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout; \`script\`: the paths of what makes its human proof again (an empty list for evidence without \`shows\`). A pass or a fail needs an output or a screenshot.${carried.length ? " None for the evidence that already passed." : ""}
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
@@ -798,14 +804,14 @@ export function resultIssues(
         out.push(`the ${c} verdict on remark ${v.remark} closes it (${v.verdict}) while ${item} is ✗: mark the item ✓ when it holds; when it still fails, for this reason or another, keep the remark open and say what fails now`);
     }
     if (isVerify && manifest) {
-      const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
+      const leftToUser = new Set(r.unconfirmed ?? []);
       const unchecked = items.filter(({ item }) => !context.has(item) && !leftToUser.has(item));
       if (unchecked.length) out.push(`no ${c} check for manifest items ${list(unchecked.map(({ item }) => item))}`);
       const checkedTwice = items.filter(({ item }) => context.get(item)! > 1);
       if (checkedTwice.length) out.push(`duplicate ${c} checks for manifest items ${list(checkedTwice.map(({ item }) => item))}`);
       const ran = counts((r.runs ?? []).map((x) => x.evidence));
       const left = manifest.evidence.filter((x) => !ran.has(x.id)).map((x) => x.id);
-      const proven = (r.unconfirmed ?? []).filter((id) => manifest.decisions.find((d) => d.id === id)?.agreed);
+      const proven = (r.unconfirmed ?? []).filter((item) => manifest.decisions.find((d) => `decision:${d.id}` === item)?.agreed).map((item) => item.slice("decision:".length));
       if (proven.length) out.push(`the decisions ${list(proven)} give where the requester agreed: check them, ✗ when the evidence does not say so`);
       if (left.length) out.push(`no run for the evidence ${list(left)}`);
       const twice = manifest.evidence.filter((x) => ran.get(x.id)! > 1).map((x) => x.id);
@@ -910,17 +916,13 @@ export function parseResult(
     }
     verdicts.push({ remark: remark.number, criterion: remark.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
-  // The departing decisions verify leaves to the user: those of the manifest only, by their id.
-  const departing = new Set(criteria.includes(VERIFY) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);
-  const unconfirmed = [
-    ...new Set(
-      (Array.isArray(r.unconfirmed) ? r.unconfirmed : [])
-        .map((x) => str(x).replace(/^decision:/, ""))
-        .filter((x) => departing.has(x)),
-    ),
-  ];
-  // A departure left to the user is not verify's to check.
-  const context = checked.filter((c) => !unconfirmed.some((id) => c.item === `decision:${id}`));
+  // What verify may leave to the user: the manifest's departing decisions and its assumptions.
+  const confirmable = new Set(
+    criteria.includes(VERIFY) && manifest ? [...manifest.decisions.filter((d) => d.departs).map((d) => `decision:${d.id}`), ...manifest.assumptions.map((x) => `assumption:${x.id}`)] : [],
+  );
+  const unconfirmed = [...new Set((Array.isArray(r.unconfirmed) ? r.unconfirmed : []).map((x) => str(x)).filter((x) => confirmable.has(x)))];
+  // What is left to the user is not verify's to check.
+  const context = checked.filter((c) => !unconfirmed.includes(c.item));
   // A reviewer's score per criterion: its worst finding or remark it keeps open, 10 without one.
   // Verify's check: ✓ when every item it checked is ✓.
   const keptOpen = verdicts.filter((v) => KEEPS_OPEN.includes(v.verdict)).flatMap((v) => byNumber.get(v.remark) ?? []);

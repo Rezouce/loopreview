@@ -10,6 +10,7 @@ import type {
   FlowEdgeType,
   FlowNodeType,
   Manifest,
+  ManifestAssumption,
   ManifestCriterion,
   ManifestDecision,
   ManifestDiagram,
@@ -112,6 +113,19 @@ function readInvariants(r: Reader, raw: Obj, criteria: ManifestCriterion[]): Man
   return invariants;
 }
 
+function readAssumptions(r: Reader, raw: Obj): ManifestAssumption[] {
+  return r.requiredList(raw, "assumptions", "each thing the change takes for true about the users or the domain, or an empty list when there is none").map((o, i) => {
+    const path = `assumptions[${i}]`;
+    r.known(o, path, ["id", "what", "source"]);
+    return {
+      id: r.id(o, "assumptions", i, "a"),
+      what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      // A link or someone's words, quoted as they are, like agreed: not checked for plain English.
+      source: r.str(o, "source", path, { max: AGREED_MAX }) || null,
+    };
+  });
+}
+
 function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
   return r.requiredList(raw, "decisions", "each choice that shaped the change, with why, or an empty list when there is none").map((o, i) => {
     const path = `decisions[${i}]`;
@@ -167,7 +181,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  r.known(raw, "", ["version", "intent", "acceptance_criteria", "invariants", "decisions", "evidence", "media", "diagrams", "files", "language"]);
+  r.known(raw, "", ["version", "intent", "acceptance_criteria", "invariants", "assumptions", "decisions", "evidence", "media", "diagrams", "files", "language"]);
 
   const media: ManifestMedia[] = r.list(raw, "media").map((o, i) => {
     const path = `media[${i}]`;
@@ -181,6 +195,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const intent = readIntent(r, raw, media);
   const acceptanceCriteria = readCriteria(r, raw);
   const invariants = readInvariants(r, raw, acceptanceCriteria);
+  const assumptions = readAssumptions(r, raw);
   const decisions = readDecisions(r, raw);
   const evidence = readEvidence(r, raw, acceptanceCriteria, invariants);
   const diagrams: ManifestDiagram[] = r.list(raw, "diagrams").map((o, i) => {
@@ -219,7 +234,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   });
 
   const language = r.str(raw, "language", "", { max: 40 }) || "English";
-  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, decisions, evidence, media, diagrams, files, language };
+  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, assumptions, decisions, evidence, media, diagrams, files, language };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -251,6 +266,8 @@ export function itemDefinition(m: Manifest, item: string): string {
   const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
   const steps = (list: ManifestEvidence[]) => list.map((x) => ({ how: x.how, expect: x.expect, shows: x.shows, proves: x.proves, files: x.givenPaths ?? x.files }));
   switch (kind) {
+    case "assumption":
+      return JSON.stringify(of(m.assumptions));
     case "decision":
       return JSON.stringify(of(m.decisions));
     case "coverage":
@@ -272,10 +289,11 @@ export function itemDefinition(m: Manifest, item: string): string {
 export const showingFor = (m: Manifest, id: string): ManifestEvidence[] => evidenceFor(m, id).filter((x) => x.shows);
 
 /**
- * What verify checks, ✓ or ✗: each decision, whether the criteria cover the intent, each criterion,
+ * What verify checks, ✓ or ✗: each assumption and decision, whether the criteria cover the intent, each criterion,
  * invariant and evidence item, and each criterion's human proof.
  */
 export const verifyItems = (m: Manifest) => [
+  ...m.assumptions.map((x) => ({ item: `assumption:${x.id}`, title: x.what })),
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
   { item: "coverage:intent", title: "The acceptance criteria cover the intent" },
   ...provables(m).map((x) => ({ item: x.item, title: x.what })),

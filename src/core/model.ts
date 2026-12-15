@@ -46,7 +46,7 @@ const AT_ANY_REACH: BlockRule = { harms: ["breaks", "misleads"], reaches: [...RE
 export const VERIFY = "verify";
 
 /** The kinds of manifest item verify checks. */
-export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence", "proof"] as const;
+export const VERIFY_KINDS = ["assumption", "decision", "coverage", "acceptance_criterion", "invariant", "evidence", "proof"] as const;
 
 /** Whether a verify item is a criterion's human proof: what a reader sees on the page, shown or missing. */
 export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
@@ -88,7 +88,7 @@ export const scriptShownName = (stored: string) => {
 /**
  * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
- * whether the owner's decisions hold for the user, and whether each criterion has a human proof:
+ * whether the owner's decisions and assumptions hold, and whether each criterion has a human proof:
  * what a reader sees on the page, without running anything, showing it working. Each is a check (✓ or ✗), not a score. It judges no part of the code and reports no
  * finding: its verdict is on the Analysis tab, and the other criteria wait for it.
  */
@@ -99,6 +99,7 @@ export const VERIFY_CRITERION: Criterion = {
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
 Check only what the branch can show in your checkout: what it does when run. The intent's context helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not check it or ask for proof of it.
+- Each assumption (assumption:<id>): what the owner takes for true about the users or the domain (who gets a message, what they know, how they use the product). The criteria may rest on it: a wrong one makes the whole change miss. Look for what backs it: its source, the request, the intent's context, the branch's code and data (who the code sends to, what the user saw before). ✓ when one of them says so. ✗ when one of them says otherwise: say what, and which criterion it puts in doubt. A source that does not say what the assumption says backs nothing. When nothing backs it and nothing contradicts it, list it in \`unconfirmed\` and do not check it: the user confirms it.
 - Each decision that departs from the intent (decision:<id>, marked as departing): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the decision in \`unconfirmed\` and do not check it: the user confirms it. When the evidence does not say so, it is ✗: say what is missing. A departure that drops what the request asks for without such a reason is ✗. A gap between the request and the change that the owner did not declare is a departure too: the coverage is ✗.
 - Each other decision (decision:<id>): a choice made inside the intent (a gap the request left, a technical choice, a trade-off, something kept as is). A good reason is enough, no agreement. Does it hold for the user? ✗ when the user loses something the request asks for, or when the reason does not hold.
 - The acceptance criteria as a whole (coverage:intent): together, do they cover the intent? ✓ only when every thing the request asks is one of them, and every criterion and invariant has evidence that passed. A thing the request asks that no criterion states is ✗: name the criterion to add.
@@ -372,7 +373,10 @@ export interface AgentResult {
   verdicts?: ResponseVerdict[];
   /** Verify: its run of each evidence item. */
   runs?: EvidenceRun[];
-  /** Verify: the departing decisions whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
+  /**
+   * Verify: the items it leaves to the user, as `<kind>:<id>`: the departing decisions whose reason rests on
+   * the requester's agreement with no evidence of it, and the assumptions nothing backs. Not checked: the user confirms them.
+   */
   unconfirmed?: string[];
 }
 
@@ -526,6 +530,19 @@ export interface ManifestDecision {
   departs: boolean;
 }
 
+/**
+ * What the owner takes for true about the users or the domain, which the criteria rest on and the
+ * branch may not show (who gets the email, what they know, how they use the product). Verify
+ * judges it from the branch and the intent; one that nothing backs goes to the user to confirm.
+ */
+export interface ManifestAssumption {
+  id: string;
+  /** The assumption, in one plain sentence. */
+  what: string;
+  /** What backs it: a link, data, someone's words; null when nothing does yet. */
+  source: string | null;
+}
+
 /** What proves that acceptance criteria or invariants hold: the steps to run it, and what one should see. Verify runs it. */
 export interface ManifestEvidence {
   id: string;
@@ -608,6 +625,8 @@ export interface Manifest {
   acceptance_criteria: ManifestCriterion[];
   /** What the change must not break; none when nothing must keep working. */
   invariants: ManifestInvariant[];
+  /** What the owner takes for true about the users or the domain; none when the change rests on nothing unproved. */
+  assumptions: ManifestAssumption[];
   /** The choices and trade-offs that shaped the change, those that depart from the intent included. */
   decisions: ManifestDecision[];
   /** What proves each criterion and invariant: verify runs it. */

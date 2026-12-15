@@ -10,6 +10,7 @@ const stored = (over: Partial<Manifest> = {}): Manifest => ({
   intent: { request: "Sort.", link: null, media: null, why: "Readers look for the worst first.", context: "" },
   acceptance_criteria: [{ id: "sorted", what: "The list is sorted worst first" }],
   invariants: [],
+  assumptions: [],
   decisions: [],
   evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", shows: null, files: [] }],
   media: [],
@@ -358,7 +359,7 @@ describe("parseResult", () => {
     expect(own([true, false])).toEqual([{ criterion: "verify", score: 0, summary: "x" }]);
     // A departure left to the user does not count.
     const left = parseResult(
-      { summary: [{ criterion: "verify", summary: "x" }], context: [{ item: "decision:asked", criterion: "verify", ok: false, note: "No agreement." }], unconfirmed: ["asked"] },
+      { summary: [{ criterion: "verify", summary: "x" }], context: [{ item: "decision:asked", criterion: "verify", ok: false, note: "No agreement." }], unconfirmed: ["decision:asked"] },
       NO_CODE, ["verify"], stored({ decisions: [{ id: "asked", what: "Oldest first", why: "The user asked for it.", agreed: null, departs: true }] }),
     );
     expect(left.summary).toEqual([{ criterion: "verify", score: 10, summary: "x" }]);
@@ -615,21 +616,51 @@ describe("resultIssues", () => {
       context: ["decision:asked", "decision:quoted", "decision:inside", "coverage:intent", "acceptance_criterion:sorted", "proof:sorted", "evidence:v"].map((item) => (item === "proof:sorted" ? { item, criterion: "verify", ok: false, note: "Nothing shows it." } : { item, criterion: "verify", ok: true, note: "" })),
       verdicts: [],
       runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [], script: [] }],
-      unconfirmed: ["decision:asked", "inside", "nope"],
+      unconfirmed: ["decision:asked", "decision:inside", "asked", "nope"],
     };
     const r = parseResult(raw, NO_CODE, ["verify"], m);
     // Its check is dropped: the page shows it to confirm. A decision inside the intent needs no agreement: it stays verify's to check.
-    expect(r.unconfirmed).toEqual(["asked"]);
+    expect(r.unconfirmed).toEqual(["decision:asked"]);
     expect(r.context!.map((c) => c.item)).not.toContain("decision:asked");
     expect(r.context!.map((c) => c.item)).toContain("decision:inside");
     expect(resultIssues(r, ["verify"], m)).toEqual([]);
     // A departure that gives its evidence is verify's to judge.
-    expect(resultIssues({ ...r, unconfirmed: ["asked", "quoted"] }, ["verify"], m)).toEqual(["the decisions quoted give where the requester agreed: check them, ✗ when the evidence does not say so"]);
+    expect(resultIssues({ ...r, unconfirmed: ["decision:asked", "decision:quoted"] }, ["verify"], m)).toEqual(["the decisions quoted give where the requester agreed: check them, ✗ when the evidence does not say so"]);
     expect(resultIssues({ ...r, runs: [] }, ["verify"], m)).toEqual([
       "no run for the evidence v",
       "the evidence that proves acceptance_criterion:sorted did not pass: mark it ✗",
       "coverage:intent is ✓ while the evidence that proves acceptance_criterion:sorted did not pass",
     ]);
+  });
+
+  it("leaves to the user an assumption nothing backs, and checks the others", () => {
+    const m = stored({
+      assumptions: [
+        { id: "know", what: "Readers know the file's name", source: null },
+        { id: "few", what: "Lists hold a few items", source: "The biggest list holds 40 items" },
+      ],
+      evidence: [{ id: "v", proves: ["sorted"], how: "npm run dev", expect: "The list is sorted", shows: "A screenshot of the list", files: [] }],
+    });
+    const check = (item: string, ok = true) => ({ item, criterion: "verify", ok, note: ok ? "" : "The data has lists of 5,000 items." });
+    const raw = {
+      summary: [{ criterion: "verify", summary: "x" }],
+      findings: [],
+      context: [check("assumption:know"), check("assumption:few"), check("coverage:intent"), check("acceptance_criterion:sorted"), check("proof:sorted"), check("evidence:v")],
+      verdicts: [],
+      runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [".lr-runs/list.png"], script: [] }],
+      unconfirmed: ["assumption:know"],
+    };
+    const r = parseResult(raw, NO_CODE, ["verify"], m);
+    // Its check is dropped: the page asks the user to confirm it, and verify's verdict leaves it out.
+    expect(r.unconfirmed).toEqual(["assumption:know"]);
+    expect(r.context!.map((c) => c.item)).toEqual(["assumption:few", "coverage:intent", "acceptance_criterion:sorted", "proof:sorted", "evidence:v"]);
+    expect(resultIssues(r, ["verify"], m)).toEqual([]);
+    expect(r.summary).toEqual([{ criterion: "verify", score: 10, summary: "x" }]);
+    // An assumption the branch contradicts is a ✗, and verify with it.
+    const contradicted = parseResult({ ...raw, context: [check("assumption:know"), check("assumption:few", false), ...raw.context.slice(2)] }, NO_CODE, ["verify"], m);
+    expect(contradicted.summary).toEqual([{ criterion: "verify", score: 0, summary: "x" }]);
+    // Each assumption is checked or left to the user.
+    expect(resultIssues({ ...r, unconfirmed: [] }, ["verify"], m)).toEqual(["no verify check for manifest items assumption:know"]);
   });
 
   it("tells a small model or a low reasoning level, which lr brief warns the user of", () => {

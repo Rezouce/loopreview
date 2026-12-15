@@ -120,6 +120,7 @@ export const MANIFEST = {
   intent: { request: "Double f.", why: "Callers need twice the value." },
   acceptance_criteria: [{ id: "doubles", what: "f of 2 gives 4" }],
   invariants: [],
+  assumptions: [],
   decisions: [],
   evidence: [{ id: "doubles", proves: ["doubles"], how: "node -e f(2)", expect: "It prints 4", shows: "The command and what it prints" }],
 };

@@ -69,7 +69,8 @@ The agent answers each remark: fixed, or disputed with why. A dispute the review
 the loop until you settle it (`lr settle`).
 
 An analysis starts from a **manifest** the agent writes: the request, the acceptance criteria,
-what must not break, the decisions and the evidence that proves it works (`lr help manifest`).
+what must not break, what it takes for true about its users, the decisions and the evidence that
+proves it works (`lr help manifest`). An assumption nothing backs comes to you to confirm.
 
 ## Criteria
 

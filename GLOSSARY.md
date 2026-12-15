@@ -44,7 +44,7 @@ _Avoid_: minimum, threshold
 LoopReview's own check, a pass like the reviewers': whether the owner's acceptance criteria cover
 the intent, whether each acceptance criterion and invariant is proved by evidence that passes when
 it runs it, whether each acceptance criterion has its human proof, and whether the owner's
-decisions hold for the user. It keeps what it saw (outputs, screenshots, videos) as the proof
+decisions and assumptions hold. It keeps what it saw (outputs, screenshots, videos) as the proof
 that the change works, and the scripts that make them, which its next pass runs again. It does not judge the code. It gives
 no score: each item gets a **check**, and each item marked ✗ that no open remark is about becomes
 a remark, unless the user accepted it unproved and the owner has not rewritten it since. `lr verify` runs one pass,
@@ -55,7 +55,7 @@ _Avoid_: intent criterion
 **Check**:
 Verify's verdict on one item of the analysis: ✓ when it holds, ✗ when it does not, nothing
 between. Verify's own verdict on the branch follows from them: ✓ when every item it checked is ✓
-(a departure left to the user aside). lr keeps a check as the score at either end (10 or 0) to
+(a departure or an assumption left to the user aside). lr keeps a check as the score at either end (10 or 0) to
 sort and colour it with the reviewers' scores, but never shows it as a number.
 An item no evidence proves here is ✗: verify agrees with a dispute only when the item holds, and
 marks it ✓. Only the user takes an item unproved, by accepting a dispute verify refused: the
@@ -79,10 +79,10 @@ link, as the text of what the change is supposed to do.
 Who wrote the branch, an agent or a person. They may give a manifest with it.
 
 **Manifest**:
-What the owner provides besides the code to judge the work. It answers five questions: the
+What the owner provides besides the code to judge the work. It answers six questions: the
 intent (why the change exists), the acceptance criteria (how we will know it is done), the
-invariants (what it must not break), the decisions (which choices shaped it) and the evidence
-(what proves it works); then optional screenshots, diagrams and documents. Agents check it
+invariants (what it must not break), the assumptions (what it takes for true about its users or
+the domain), the decisions (which choices shaped it) and the evidence (what proves it works); then optional screenshots, diagrams and documents. Agents check it
 against the code: verify checks each of its items ✓ or ✗, and the reviewers read it to judge
 the code.
 _Avoid_: brief, description
@@ -113,6 +113,14 @@ Behaviour that must still hold after the change, written by the owner. Each need
 may be a test that already exists: verify judges it from that evidence's run, not by reading
 the code.
 _Avoid_: constraint
+
+**Assumption**:
+What the owner takes for true about the users or the domain, which the criteria rest on and the
+branch may not show: who gets a message, what they know, how they use the product. Written with
+what backs it, when something does. Verify looks for what backs it in the branch and the intent:
+✓ when something does, ✗ when something says otherwise, and left to the user to confirm when
+nothing does either. Not the intent's context, which helps to judge and asks no confirmation.
+_Avoid_: hypothesis, premise
 
 **Decision**:
 A choice or a trade-off that shaped the change, declared by the owner with why: a gap the request

@@ -157,6 +157,10 @@ describe("the Analysis tab", () => {
       { id: "empty", what: "An empty comment is refused" },
     ],
     invariants: [{ id: "anon", what: "A reader who is not signed in still sees the article", why: "Most readers never sign in." }],
+    assumptions: [
+      { id: "known", what: "Readers know the article's title", source: "The title heads every page" },
+      { id: "mail", what: "Readers read the reply emails" },
+    ],
     decisions: [
       { id: "order", what: "Comments are listed oldest first", why: "Product agreed.", departs: true },
       { id: "db", what: "Comments go in the existing database", why: "Nothing new to deploy." },
@@ -214,10 +218,10 @@ describe("the Analysis tab", () => {
     expect(analysisHTML(page(null), new Map())).toContain("Not rated yet: lr impact gets an agent to rate how much care the change needs.");
   });
 
-  it("shows the intent, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before verify", () => {
+  it("shows the intent, the assumptions, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before verify", () => {
     const html = analysisHTML(page(null), new Map());
     expect(html).toContain('<a href="#analysis" class="on" aria-current="page">Analysis</a>');
-    const sections = ["Intent", "Acceptance criteria", "Invariants", "Decisions", "Evidence"].map((s) => html.indexOf(`<div class="sect">${s}</div>`));
+    const sections = ["Intent", "Assumptions", "Acceptance criteria", "Invariants", "Decisions", "Evidence"].map((s) => html.indexOf(`<div class="sect">${s}</div>`));
     expect(sections.every((at) => at > 0)).toBe(true);
     expect([...sections].sort((a, b) => a - b)).toEqual(sections);
     expect(html).toContain("Let readers &lt;comment&gt;.");
@@ -239,11 +243,20 @@ describe("the Analysis tab", () => {
     // With no decision, the change does what was asked; with no invariant, nothing must keep working.
     expect(analysisHTML(page(null, { manifest: { ...manifest, decisions: [] } }), new Map())).toContain("Done as requested: the owner reports no decision of their own.");
     expect(analysisHTML(page(null, { manifest: { ...manifest, invariants: [] } }), new Map())).toContain("The owner names nothing the change must keep working.");
+    expect(analysisHTML(page(null, { manifest: { ...manifest, assumptions: [] } }), new Map())).toContain("The owner states no assumption about the users or the domain.");
+    // An assumption shows what backs it; one nothing backs waits for the user, and says why it matters.
+    expect(html).toMatch(/data-item="assumption:known">\s*<summary><b>Readers know the article&#39;s title<\/b><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Source<\/span><div>The title heads every page<\/div>/);
+    const unbacked = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["assumption:mail"] }), new Map());
+    expect(unbacked).toMatch(/data-item="assumption:mail">\s*<summary><b>Readers read the reply emails<\/b><span class="tag warn">to confirm by you<\/span><\/summary>\s*<div class="mbody"><div class="vnote">Nothing in the branch or the request backs it: confirm it is true/);
+    // One the branch contradicts is ✗, with verify's note on what says otherwise.
+    const wrong = analysisHTML(page({ summary: [{ criterion: "verify", score: 0, summary: "x" }], findings: [], verdicts: [], context: [{ item: "assumption:known", score: 0, note: "Comments show no title." }], unconfirmed: [] }), new Map());
+    expect(wrong).toMatch(/data-item="assumption:known" open data-open>\s*<summary>.*✗.*<b>Readers know the article&#39;s title<\/b>.*<div class="vnote">Comments show no title\.<\/div>/s);
     // A departure with the requester's agreement shows it; one verify could not check waits for the user.
     const agreed = { ...manifest, decisions: [{ ...manifest.decisions[0]!, agreed: "Fine by me, on the ticket" }] };
     expect(analysisHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
-    const left = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
+    const left = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["decision:order"] }), new Map());
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the intent</span><span class="tag warn">to confirm by you</span>');
+    expect(left).not.toMatch(/Readers read the reply emails<\/b><span class="tag warn">to confirm by you/);
     expect(left).toContain('<span class="mut">Verify</span><span class="sc  tip" style="--h:135" title="Holds">✓</span>');
   });
 
@@ -395,6 +408,7 @@ describe("a diagram", () => {
       intent: { request: "Do it.", why: "It is needed." },
       acceptance_criteria: [{ id: "c1", what: "It works" }],
       invariants: [],
+      assumptions: [],
       decisions: [],
       evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" }],
       diagrams: [

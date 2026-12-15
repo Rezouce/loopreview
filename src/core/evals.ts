@@ -423,7 +423,7 @@ export class Evals {
    */
   analyze(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
     if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
+      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the assumptions, the decisions and the evidence (see lr help manifest).");
     return this.write(input, this.checkManifest(input.manifest, input.manifestDir ?? this.root));
   }
 

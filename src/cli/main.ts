@@ -46,7 +46,7 @@ export interface Io {
 /** The usage of lr analyze, in lr help and alone in lr help analyze. */
 export const ANALYZE_USAGE = `  lr analyze --manifest FILE [--pr NUMBER|URL | --head H] [--base B] [--intent TEXT] [--worktree-criteria] [--json]
       Records the analysis of a branch: what was asked (the intent) and how to see it is done (the
-      acceptance criteria, the invariants, the decisions and the evidence), as JSON (lr help
+      acceptance criteria, the invariants, the assumptions, the decisions and the evidence), as JSON (lr help
       manifest gives the format). It writes the branch's page and prints its link. It runs no
       agent and starts no review: verify and the reviewers are separate calls. Run again, it
       replaces the analysis and keeps every remark and response.
@@ -87,8 +87,9 @@ export const IMPACT_USAGE = `  lr impact [--pr NUMBER|URL | --head H] [--base B]
 export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--replace] [--json]
       One pass of verify on the branch's analysis: does the change do what was asked? It runs the
       evidence, makes each acceptance criterion's human proof (what a reader sees on the page),
-      checks that the acceptance criteria cover the request and judges the decisions, each item
-      ✓ or ✗, with no score; it does not judge the code. A ✗ opens a remark to fix, unless one is
+      checks that the acceptance criteria cover the request and judges the assumptions and the
+      decisions, each item ✓ or ✗, with no score; it does not judge the code. An assumption
+      nothing backs goes to the user to confirm. A ✗ opens a remark to fix, unless one is
       open on that item already or the user accepted the item unproved (lr settle). It writes
       verify's brief: the analysis, verify's earlier remarks with their states, and the owner's
       answers (lr respond), each to judge. Evidence that passed
@@ -185,7 +186,7 @@ ${IMPACT_USAGE}
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
   lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with its
-                              check (✓ or ✗) of each decision, the coverage, each criterion and its
+                              check (✓ or ✗) of each assumption and decision, the coverage, each criterion and its
                               human proof, each invariant and each evidence run, then the remarks
                               by who acts next: those the user settles, those to fix, worst
                               first, each with its number, state, problem, how its reviewer knows
@@ -269,7 +270,7 @@ function readJsonFile(io: Io, path: string, what: string): unknown {
 }
 
 function readManifest(io: Io, path: string | undefined): { manifest: unknown; manifestDir: string } {
-  if (!path) throw new LrError("Pass --manifest: a JSON file with the intent, the acceptance criteria, the invariants, the decisions and the evidence. Run lr help manifest for the format.");
+  if (!path) throw new LrError("Pass --manifest: a JSON file with the intent, the acceptance criteria, the invariants, the assumptions, the decisions and the evidence. Run lr help manifest for the format.");
   return { manifest: readJsonFile(io, path, "the manifest"), manifestDir: dirname(resolve(io.cwd, path)) };
 }
 
@@ -425,7 +426,7 @@ export function impactLine(e: Evaluation, tip = e.headSha): string {
 }
 
 /** How lr show names each kind of verify item. */
-const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
+const ITEM_KIND: Partial<Record<ContextKind, string>> = { assumption: "Assumption", decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
 function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: string, tip: string, out: (s: string) => void) {
   const shown = latest(e);
@@ -473,8 +474,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
         const departs = kind === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
         const label = departs ? "Departs" : ITEM_KIND[kind];
         const named = label ? `${label}: ${t.title}` : t.title;
-        if (departs && toConfirm.has(id)) {
-          out(`   ?    ${named} (to confirm by the user: no evidence that they agreed)\n`);
+        if (toConfirm.has(t.item)) {
+          out(`   ?    ${named} (to confirm by the user: ${kind === "assumption" ? "nothing backs it" : "no evidence that they agreed"})\n`);
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
