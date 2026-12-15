@@ -398,7 +398,9 @@ Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
 3. **Answer each open remark of this tool**, whatever its score: the new ones, the fixes it
    refused (answer its reason), the disputes the user refused (fix those: they cannot be
    disputed again). For each, decide whether it holds. If it does, fix it (as proposed, or
-   another way when the proposed fix is wrong, saying why), commit, and check the fix. If it
+   another way when yours is better), commit, and check the fix. A fix made another way says, in
+   its answer, why the proposed fix was not taken: the reviewer compares the two, and keeps the
+   remark open when the proposed fix was better. If it
    does not, change nothing and dispute it with the evidence. A minor remark that holds is fixed
    too, or disputed when the code is acceptable as is, saying why. There is no later: never leave
    a remark for a TODO, an issue or a follow-up change. Fix only what the remark is about.
@@ -410,7 +412,8 @@ Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
 4. **Record the answers**: write them to a JSON file outside the repository and run `lr respond
    --file <file>` (`lr help respond` has the format): one entry per remark (`remark`: its number,
    or the list of the numbers that report one problem; `status`: `fixed` or `disputed`; `text`:
-   the commit and how you checked it, or the reason and the evidence; `locations`: the lines of
+   the commit, how you checked it and, for a fix made another way, why not the proposed one, or
+   the reason and the evidence; `locations`: the lines of
    the head where the fix is, required for a fix of a code remark, or the code that backs a
    dispute). It refuses the whole file when one answer names a remark that does not exist or is
    closed, disputes a refused dispute, or gives a fix no location, and says what to change. When

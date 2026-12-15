@@ -18,8 +18,8 @@ its reviewer judges the answer, or checks whether an unanswered remark still hol
 
   remark      required: the remark's number (lr show and the page give it), or a list of the
               numbers that report one problem: the answer goes to each.
-  status      required: fixed (the problem is gone, as proposed or another way: say why the
-              other way) | disputed (the remark is wrong, or, for a minor remark,
+  status      required: fixed (the problem is gone, as proposed or another way: say why not the
+              proposed fix) | disputed (the remark is wrong, or, for a minor remark,
               the code is acceptable as is: give the reason and the evidence). There is no later:
               a promise to fix it in another change is no dispute.
   text        required: for a fix, the commit and how you verified it; for a dispute, the reason.
