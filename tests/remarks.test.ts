@@ -213,12 +213,17 @@ describe("a reviewer's pass", () => {
   it("of verify raises its items below 10 that no open remark is about", () => {
     const verify = (id: string, scores: [string, number][]) => ({
       ...pass(id, ["verify"], A, []),
-      result: { summary: [{ criterion: "verify", score: 7, summary: "S." }], findings: [], context: scores.map(([item, score]) => ({ item, criterion: "verify", score, note: "N.", title: `Title of ${item}` })) },
+      result: { summary: [{ criterion: "verify", score: 7, summary: "S." }], findings: [], context: scores.map(([item, score]) => ({ item, criterion: "verify", score, note: `What fails in ${item}.`, title: `Title of ${item}` })) },
     });
     const list = replay(verify("a1", [["coverage:intent", 6], ["evidence:e1", 10]]), verify("a2", [["coverage:intent", 6], ["decision:d1", 5]]));
     expect(list.map((r) => [r.number, r.item, r.title, r.state])).toEqual([
       [1, "coverage:intent", "Title of coverage:intent", "new"],
       [2, "decision:d1", "Title of decision:d1", "new"],
+    ]);
+    // Its problem is its item's note, with no label and no part of a reviewer's finding.
+    expect(list.map((r) => [r.problem, r.label, r.observation])).toEqual([
+      ["What fails in coverage:intent.", null, ""],
+      ["What fails in decision:d1.", null, ""],
     ]);
   });
 
