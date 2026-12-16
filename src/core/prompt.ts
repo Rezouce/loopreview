@@ -373,7 +373,7 @@ function acceptedSection(accepted: Remark[]): string {
  * is judged through that remark.
  */
 function verifyAcceptedSection(remarks: Remark[]): string {
-  const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.observation}`;
+  const line = (r: Remark) => `- ${r.item}: ${r.title}. The failure it was about: ${lastObjection(r)?.text || r.problem}`;
   const accepted = [...latestOnItems(remarks).values()].filter((r) => r.state === "dispute_accepted");
   const byVerify = accepted.filter((r) => !isUserAccepted(r));
   const byUser = accepted.filter(isUserAccepted);
@@ -443,23 +443,30 @@ Do not mark an item ✗ without a concrete reason you can state.
 Every ✗ comes with what fails, precise enough for the owner to make it ✓. lr submit refuses a ✗ without it.`,
   );
 
-/** How to write for the page; `isVerify`: verify, whose notes go with a ✗, where a reviewer's summary says what keeps its criterion from 10. */
-const writing = (isVerify: boolean) => section(
+/** The rule on sentences, the same for verify and the reviewers. */
+const SHORT_SENTENCES = `- Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".`;
+
+/** How verify writes its notes for the page: a note goes with a ✗. */
+const verifyWriting = () => section(
   "How to write",
-  isVerify
-    ? `Everything you write is read on the page by the owner and the user, who read it in a few seconds and may not have seen the code. Write so that they understand it at first reading:
+  `Everything you write is read on the page by the owner and the user, who read it in a few seconds and may not have seen the code. Write so that they understand it at first reading:
 - A note on a ✗ says only what fails, then what to do to make it ✓. Not what works: the ✓ already says it.
-- Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
+${SHORT_SENTENCES}
 - Say what goes wrong for the user, not how the code is built: "An empty comment is saved" rather than "validate() skips the empty-string branch".
 - No file name, no id (of a finding or an item such as evidence:e2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
 - In a summary or a note, not what you read or ran, unless it is why an item is ✗ ("the command fails when replayed").
 
-lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}.`
-    : `Understanding comes first. Your findings are read on the page by the owner and the user, and often copied into a pull request comment for someone who has never seen the code nor lr. Write so that such a reader understands each finding at first reading and can judge whether you are right:
+lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}.`,
+);
+
+/** How a reviewer writes its findings and summaries for the page, and for a pull request comment. */
+const reviewWriting = () => section(
+  "How to write",
+  `Understanding comes first. Your findings are read on the page by the owner and the user, and often copied into a pull request comment for someone who has never seen the code nor lr. Write so that such a reader understands each finding at first reading and can judge whether you are right:
 - Show a concrete case taken from this change: a real path, input, command or text ("the branch moves \`src/api/user.ts\` to \`src/core/\`"), not a category ("a file moved to another folder"). The case is what makes a finding understood: never cut it to be shorter.
 - Say what a user or a maintainer sees, then, when it helps, which code does it.
 - Explain a term of the code or of the project the first time you use it, or say what it does instead: "the prompt verify reads" rather than "the brief". A name from the code goes in backticks.
-- Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
+${SHORT_SENTENCES}
 - Each part answers its own question: do not say in one what another says, nor what the code shown beside the finding shows.
 - No id (of a finding or a remark) and no evaluation number such as #9: say what it is.
 - A summary says only what keeps its criterion from 10, then what to do to reach 10, with no file name. Not what works, nor what you read or ran.
@@ -493,7 +500,7 @@ function returnSection(crits: Criterion[], mine: Remark[], language: string): st
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): one or two sentences on the whole change: what keeps it from 10, or that there is nothing to say. Not what you read or ran.
 - \`findings\`: each problem you found, one entry each. \`criterion\`, \`harm\` and \`reach\`, as above. \`label\`: what the problem is. Its family sets which parts of the text you write, in the form that lets a reader judge it; leave the other parts empty.
-  - Behaviour (${LABELS.behavior.join(", ")}): a scenario. \`when\`: the concrete action that sets it off, with a real example ("A user posts a comment of only spaces"). For missing-test and future-trap, it is the later change that would break it unseen ("A change makes lr forget the old folder of a moved file, such as \`src/api/\` when \`src/api/user.ts\` moves to \`src/core/\`"). \`result\`: what happens then, and what should happen instead ("The comment is saved empty, instead of being refused"; "Every test still passes, instead of one failing").
+  - Behaviour (${LABELS.behaviour.join(", ")}): a scenario. \`when\`: the concrete action that sets it off, with a real example ("A user posts a comment of only spaces"). For missing-test and future-trap, it is the later change that would break it unseen ("A change makes lr forget the old folder of a moved file, such as \`src/api/\` when \`src/api/user.ts\` moves to \`src/core/\`"). \`result\`: what happens then, and what should happen instead ("The comment is saved empty, instead of being refused"; "Every test still passes, instead of one failing").
   - Structure (${LABELS.structure.join(", ")}): what the code is and what it will cost. \`observation\`: what the code is now, concretely ("The rule that picks the Markdown fence is written twice: in \`codeSpan\` and in the conventions section"). \`cost\`: what it will cost, with a likely change as the example ("The day someone fixes a text that starts with a backtick, they will fix one copy only").
   - Polish (${LABELS.polish.join(", ")}): \`observation\` only: what is wrong, in one or two sentences ("The module header and the comment of \`fenceFor\` say the same thing"). The code shown beside it says the rest.
   The label also says whether it fails now (bug, regression…) or only after a later change (missing-test, future-trap): do not repeat it in the text. A behaviour label is never \`polish\`, and a structure or polish label never \`breaks\`: what breaks something is behaviour.
@@ -573,7 +580,7 @@ An evidence item with \`shows\` makes the human proof of the criteria it proves:
 Follow the steps as written. When they leave something out, do what a reader would guess, then mark the evidence ✗ and say what is missing. When you cannot run an evidence item at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
     itemChecking(),
-    writing(true),
+    verifyWriting(),
     section(
       "What to return",
       `- \`summary\`: one entry, criterion ${VERIFY}: one or two sentences on whether the request is met: when an item is ✗, what fails (an assumption the branch contradicts, a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
@@ -618,7 +625,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     acceptedSection(remarks.filter((r) => agent.criteria.includes(r.criterion) && r.state === "dispute_accepted")),
     tasksSection(mine),
     findingScoring(),
-    writing(false),
+    reviewWriting(),
     returnSection(crits, mine, m?.language ?? "English"),
     handInSection(agent.criteria, resultFile, submit),
     filesSection(files),
@@ -839,7 +846,6 @@ export function resultIssues(
       const name = `the ${c} finding "${f.title}"`;
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false, false);
       if (why) out.push(`${name} ${why}`);
-      // Its family sets the parts a reader needs: each of them, and no other.
       const family = familyOf(f.label);
       const parts: readonly string[] = FAMILY_PARTS[family];
       for (const p of FINDING_PARTS) {
@@ -848,8 +854,8 @@ export function resultIssues(
         const text = unplain(f[p], PART_MAX, false);
         if (parts.includes(p) && text) out.push(`the ${PART_NAME[p].toLowerCase()} of ${name} ${text}`);
       }
-      if (family === "behavior" && f.harm === "polish") out.push(`${name} is a ${f.label}, which is behaviour, rated polish: a behaviour problem breaks, misleads or slows; for wording or looks, use a polish label`);
-      if (family !== "behavior" && f.harm === "breaks") out.push(`${name} is a ${f.label} rated breaks: what breaks something is behaviour, so give it a behaviour label (bug, regression…) with its \`when\` and \`result\``);
+      if (family === "behaviour" && f.harm === "polish") out.push(`${name} is a ${f.label}, which is behaviour, rated polish: a behaviour problem breaks, misleads or slows; for wording or looks, use a polish label`);
+      if (family !== "behaviour" && f.harm === "breaks") out.push(`${name} is a ${f.label} rated breaks: what breaks something is behaviour, so give it a behaviour label (bug, regression…) with its \`when\` and \`result\``);
       if (!f.fix.trim()) out.push(`${name} has no fix: say in one sentence what to do`);
       const fix = unplain(f.fix, FIX_MAX, false);
       if (fix) out.push(`the fix of ${name} ${fix}`);

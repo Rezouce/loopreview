@@ -7,7 +7,7 @@ import { VERIFY, STATE_LABEL, type Evaluation, type Extract, type Remark, type R
 import { locationText } from "./extracts.ts";
 import { waitingFor } from "./remarks.ts";
 import { remarkMarkdown, remarkParts } from "./finding-text.ts";
-import { esc, lines, remarkBadge, statusTag, topbar } from "./html.ts";
+import { esc, labelTag, lines, remarkBadge, statusTag, topbar } from "./html.ts";
 
 /** An extract longer than this is folded: the reader opens it. */
 export const FOLD_LINES = 30;
@@ -129,7 +129,7 @@ export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   <main class="page narrow">
     ${nav}
     <section class="card">
-      <div class="hrow wrap">${remarkBadge(r)}${r.label ? `<span class="tag">${esc(r.label)}</span>` : ""}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
+      <div class="hrow wrap">${remarkBadge(r)}${labelTag(r)}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
       <h1 class="ptitle">${esc(r.title)}</h1>
       ${remarkParts(r).map(([name, text]) => block(name, text)).join("")}${block("Fix", r.fix)}
       ${r.proof ? `<details class="how-known"><summary>How we know</summary><div>${lines(r.proof)}</div></details>` : ""}

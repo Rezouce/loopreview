@@ -29,7 +29,7 @@ const files: EvalFile[] = [
 const at = (path: string, line: number): Extract => ({ path, lineStart: line, lineEnd: line, side: "head", role: "problem", note: "Here.", commit: "b".repeat(40), lines: [] });
 /** A remark an earlier pass raised, in a state. */
 const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "Done."): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, harm: "breaks", reach: "normal", blocking: true, title: "Wrong total", label: "bug", when: "", result: "", observation: "", cost: "", proof: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, harm: "breaks", reach: "normal", blocking: true, title: "Wrong total", label: "bug", when: "", result: "", observation: "", cost: "", problem: "", proof: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   const raised = { at: "", by: "a1", commit: "a".repeat(40), action: "raised" as const, state: "new" as const, text: r.result, locations: r.locations };
   const answered = state === "fixed" || state === "disputed" ? [{ at: "", by: "owner", commit: "b".repeat(40), action: `answered_${state}` as const, state, text, locations: [] }] : [];
   return { ...r, state, history: [raised, ...answered] };
@@ -559,8 +559,8 @@ describe("resultIssues", () => {
   it("tells verify which disputes it agreed with and which the user took unproved, each with its item and failure, and to refuse one that says an item cannot be checked", () => {
     const m = stored();
     const spec = { id: 1, base: "main", head: "feature", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: [VERIFY_CRITERION], agents: [], manifest: m };
-    const byVerify = remark({ number: 1, criterion: "verify", item: "coverage:intent", title: "The criteria cover it", observation: "Nothing covers the sort.", locations: [] }, "dispute_accepted");
-    const byUser = { ...remark({ number: 2, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", observation: "Its test cannot run here.", locations: [] }, "dispute_accepted"), ruling: "accepted" as const };
+    const byVerify = remark({ number: 1, criterion: "verify", item: "coverage:intent", title: "The criteria cover it", problem: "Nothing covers the sort.", locations: [] }, "dispute_accepted");
+    const byUser = { ...remark({ number: 2, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", problem: "Its test cannot run here.", locations: [] }, "dispute_accepted"), ruling: "accepted" as const };
     const prompt = buildPrompt(spec, agent(["verify"]), [], [byVerify, byUser], { filesDir: "/f" });
     expect(prompt).toContain("The owner disputed these, and verify agreed: the item holds. Mark each ✓, unless it now fails for another reason than the one below");
     expect(prompt).toContain("- coverage:intent: The criteria cover it. The failure it was about: Nothing covers the sort.");
@@ -570,10 +570,10 @@ describe("resultIssues", () => {
     const moved = { ...byVerify, history: [...byVerify.history, { at: "", by: "a2", commit: "c", action: "disagree" as const, state: "disputed" as const, text: "Now the sort is missing.", locations: [] }] };
     expect(buildPrompt(spec, agent(["verify"]), [], [moved], { filesDir: "/f" })).toContain("- coverage:intent: The criteria cover it. The failure it was about: Now the sort is missing.");
     // An acceptance a later remark on the item ended is not given.
-    const after = remark({ number: 4, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", observation: "Its new test fails.", locations: [] }, "new");
+    const after = remark({ number: 4, criterion: "verify", item: "acceptance_criterion:sorted", title: "The list is sorted", problem: "Its new test fails.", locations: [] }, "new");
     expect(buildPrompt(spec, agent(["verify"]), [], [byUser, after], { filesDir: "/f" })).not.toContain("The user accepted these as they are");
     // Accepted again after the owner rewrote it: only the latest acceptance is given, with its failure.
-    const again = { ...byUser, number: 5, observation: "Its new test cannot run here." };
+    const again = { ...byUser, number: 5, problem: "Its new test cannot run here." };
     const twice = buildPrompt(spec, agent(["verify"]), [], [byUser, again], { filesDir: "/f" });
     expect(twice).toContain("- acceptance_criterion:sorted: The list is sorted. The failure it was about: Its new test cannot run here.");
     expect(twice).not.toContain("Its test cannot run here.");

@@ -48,7 +48,7 @@ const step = (by: string, action: RemarkEvent["action"], state: RemarkState, tex
 
 /** A remark on bugs, raised by a1, in a state. */
 const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", label: "bug", when: "Two items are in the cart.", result: "Its detail.", observation: "", cost: "", proof: "", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", label: "bug", when: "Two items are in the cart.", result: "Its detail.", observation: "", cost: "", problem: "", proof: "", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   return { ...r, history: [step("a1", "raised", "new", r.result), ...history] };
 };
 
@@ -358,7 +358,7 @@ describe("the Analysis tab", () => {
   });
 
   it("shows the owner's open disputes of verify's remarks, each linking to its remark's page", () => {
-    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, harm: null, reach: null, label: null, title: "The acceptance criteria cover the intent", observation: "Nothing checks a long comment.", locations: [] };
+    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, harm: null, reach: null, label: null, title: "The acceptance criteria cover the intent", problem: "Nothing checks a long comment.", locations: [] };
     const owner = step("owner", "answered_disputed", "disputed", "The limit is the column's.");
     const contested = remark({ ...over, state: "dispute_refused" }, [owner, step("a1", "disagree", "dispute_refused", "Nothing says so.")]);
     const data = page(judged);
@@ -735,7 +735,7 @@ describe("a remark's page", () => {
     const parts = { label: "duplication" as const, when: "", result: "", observation: "The rate is written twice.", cost: "One copy will be missed." };
     const html = remarkPageHTML(remark(parts), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
     expect(html).toMatch(/Observation.*The rate is written twice\..*Cost.*One copy will be missed\./s);
-    const check = remarkPageHTML(remark({ criterion: "verify", item: "coverage:intent", label: null, when: "", result: "", observation: "Nothing checks a long comment.", locations: [] }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    const check = remarkPageHTML(remark({ criterion: "verify", item: "coverage:intent", label: null, when: "", result: "", problem: "Nothing checks a long comment.", locations: [] }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
     expect(check).toMatch(/Problem.*Nothing checks a long comment\./s);
     expect(check).not.toContain("<textarea");
   });
