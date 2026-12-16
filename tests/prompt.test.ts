@@ -438,9 +438,10 @@ describe("resultIssues", () => {
       'the bugs finding "No cost" has no `cost`: a duplication says `observation` and `cost`',
       'the bugs finding "Mixed" has a `cost`, which a comment does not have: leave it empty, and say it in `observation`',
     ]);
-    expect(check({ ...bug, title: "Rated polish", harm: "polish" }, { ...nit, title: "Rated breaks", harm: "breaks" })).toEqual([
+    expect(check({ ...bug, title: "Rated polish", harm: "polish" }, { ...nit, title: "Rated breaks", harm: "breaks" }, { ...copy, title: "Copy that breaks", harm: "breaks" })).toEqual([
       'the bugs finding "Rated polish" is a bug, which is behaviour, rated polish: a behaviour problem breaks, misleads or slows; for wording or looks, use a polish label',
       'the bugs finding "Rated breaks" is a comment rated breaks: what breaks something is behaviour, so give it a behaviour label (bug, regression…) with its `when` and `result`',
+      'the bugs finding "Copy that breaks" is a duplication rated breaks: what breaks something is behaviour, so give it a behaviour label (bug, regression…) with its `when` and `result`',
     ]);
   });
 
