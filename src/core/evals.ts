@@ -424,7 +424,7 @@ export class Evals {
    */
   analyze(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
     if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
+      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the assumptions, the decisions and the evidence (see lr help manifest).");
     return this.write(input, this.checkManifest(input.manifest, input.manifestDir ?? this.root));
   }
 
@@ -1070,7 +1070,7 @@ const BRIEF = "brief-";
 const briefFile = (n: number) => `${BRIEF}${n}.json`;
 
 /** The shape of the stored evaluations: one an older lr wrote is left alone, and the branch gets a new one. */
-const FORMAT = 4;
+const FORMAT = 5;
 
 /** What never changes in an evaluation: its branch and target. */
 interface StoredBranch {

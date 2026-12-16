@@ -134,13 +134,17 @@ describe("lr", () => {
     expect((await lr("show", "9")).code).toBe(1);
   }, 90_000);
 
-  it("shows the decisions, invariants and evidence runs of verify in lr show and in the pull request description", async () => {
+  it("shows the assumptions, decisions, invariants and evidence runs of verify in lr show and in the pull request description", async () => {
     setUp();
     repo.write(
       "manifest.json",
       JSON.stringify({
         ...MANIFEST,
         invariants: [{ id: "three", what: "f of 3 still gives 6" }],
+        assumptions: [
+          { id: "small", what: "Callers pass small numbers" },
+          { id: "typed", what: "Callers pass numbers only", source: "Every caller is typed" },
+        ],
         decisions: [
           { id: "asked", what: "f rounds down", why: "The user asked for it.", departs: true },
           { id: "agreed", what: "f takes no string", why: "The requester agreed.", departs: true, agreed: "Fine, on the ticket" },
@@ -156,12 +160,14 @@ describe("lr", () => {
     const result = fakeResult(prompt, ["verify"]);
     // The criterion's second evidence fails while its first passes; the invariant's is not run; the requester's agreement to "asked" cannot be checked.
     result.runs = result.runs.map((r) => (r.evidence === "cold" ? { ...r, result: "fail" } : r.evidence === "three" ? { ...r, result: "not_run" } : r));
-    const low = (item: string) => !/^(decision:inside|decision:agreed)$/.test(item);
-    const context = result.context.filter((c) => c.item !== "decision:asked").map((c) => (low(c.item) ? c : { ...c, ok: true, note: "" }));
-    writeFileSync(/JSON object to (.+?), following/.exec(prompt)![1]!, JSON.stringify({ ...result, context, unconfirmed: ["decision:asked"] }));
+    const low = (item: string) => !/^(decision:inside|decision:agreed|assumption:typed)$/.test(item);
+    const context = result.context.filter((c) => c.item !== "decision:asked" && c.item !== "assumption:small").map((c) => (low(c.item) ? c : { ...c, ok: true, note: "" }));
+    writeFileSync(/JSON object to (.+?), following/.exec(prompt)![1]!, JSON.stringify({ ...result, context, unconfirmed: ["decision:asked", "assumption:small"] }));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const shown = (await lr("show", "1")).out;
     expect(shown).toContain("   ?    Departs: f rounds down (to confirm by the user: no evidence that they agreed)\n");
+    expect(shown).toContain("   ?    Assumption: Callers pass small numbers (to confirm by the user: nothing backs it)\n");
+    expect(shown).toContain("     ✓  Assumption: Callers pass numbers only\n");
     expect(shown).toContain("     ✓  Departs: f takes no string\n");
     expect(shown).toContain("     ✓  Decision: f stays one line\n");
     expect(shown).toContain("     ✗  Invariant: f of 3 still gives 6 [remark 3, new]\n");
@@ -217,7 +223,7 @@ describe("lr", () => {
     expect(help).not.toMatch(/lr prepare|--acceptance-loop|round/i);
     expect(help).toContain("Each command runs one pass and stops");
     const verifyHelp = (await lr("help", "verify")).out;
-    expect(verifyHelp).toMatch(/ {6}checks that the acceptance criteria cover the request and judges the decisions, each item\n {6}✓ or ✗, with no score;/);
+    expect(verifyHelp).toMatch(/ {6}checks that the acceptance criteria cover the request and judges the assumptions and the\n {6}decisions, each item ✓ or ✗, with no score;/);
     expect(verifyHelp).toMatch(/To align a branch, ask your agent to "align" it/);
     const prepare = await lr("prepare", "--manifest", "manifest.json");
     expect(prepare.code).toBe(2);

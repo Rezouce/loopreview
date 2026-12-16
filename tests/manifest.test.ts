@@ -20,6 +20,7 @@ const full = {
   },
   acceptance_criteria: [{ id: "double", what: "f doubles its input" }, { id: "c2", what: "The screen shows the doubled values" }],
   invariants: [{ id: "i1", what: "A negative number stays negative", why: "Callers test the sign." }],
+  assumptions: [{ what: "Callers never pass a string", source: "Every caller is typed" }, { id: "fast", what: "Users run f on small inputs" }],
   decisions: [
     { what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero." },
     { id: "order", what: "The list is sorted by value", why: "Product asked for it.", departs: true },
@@ -37,6 +38,7 @@ const ONE = {
   intent: { request: "Do it.", why: "It is needed." },
   acceptance_criteria: [{ id: "c1", what: "It works" }],
   invariants: [],
+  assumptions: [],
   decisions: [],
   evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes", shows: "The test report" }],
 };
@@ -54,6 +56,15 @@ describe("itemDefinition", () => {
     const stored = ev({ files: ["files/run-1.sh"], givenPaths: ["run.sh"] });
     expect(def(stored)).toBe(def(m));
   });
+
+  it("changes with an assumption's words or its source: an assumption the user accepted unproved is judged again once rewritten", () => {
+    const m = validateManifest(full).manifest!;
+    const def = (x: typeof m) => itemDefinition(x, "assumption:fast");
+    const rewrite = (patch: object) => ({ ...m, assumptions: m.assumptions.map((x) => (x.id === "fast" ? { ...x, ...patch } : x)) });
+    expect(def(m)).toBe(def(rewrite({})));
+    expect(def(rewrite({ what: "Users run f on large inputs" }))).not.toBe(def(m));
+    expect(def(rewrite({ source: "The logs" }))).not.toBe(def(m));
+  });
 });
 
 describe("validateManifest", () => {
@@ -63,6 +74,11 @@ describe("validateManifest", () => {
     expect(m!.intent).toEqual({ request: "Double f, and keep negative numbers negative.", link: "https://tracker.example/ABC-1", media: "shot", why: "Callers need twice the value.", context: "f runs a million times a day." });
     expect(m!.acceptance_criteria).toEqual([{ id: "double", what: "f doubles its input" }, { id: "c2", what: "The screen shows the doubled values" }]);
     expect(m!.invariants).toEqual([{ id: "i1", what: "A negative number stays negative", why: "Callers test the sign." }]);
+    // An assumption gets an id like the other items; its source is quoted as the owner gave it.
+    expect(m!.assumptions).toEqual([
+      { id: "a1", what: "Callers never pass a string", source: "Every caller is typed" },
+      { id: "fast", what: "Users run f on small inputs", source: null },
+    ]);
     expect(m!.decisions).toEqual([
       { id: "d1", what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero.", agreed: null, departs: false },
       { id: "order", what: "The list is sorted by value", why: "Product asked for it.", agreed: null, departs: true },
@@ -72,6 +88,8 @@ describe("validateManifest", () => {
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
     // Verify checks every item but the diagrams and the files, which the agents read as context.
     expect(verifyItems(m!).map((x) => x.item)).toEqual([
+      "assumption:a1",
+      "assumption:fast",
       "decision:d1",
       "decision:order",
       "coverage:intent",
@@ -83,9 +101,9 @@ describe("validateManifest", () => {
       "evidence:t",
       "evidence:e2",
     ]);
-    // Empty lists of invariants and decisions say nothing must keep working and the change does what was asked, as asked.
+    // Empty lists of invariants, assumptions and decisions say nothing must keep working, the change rests on nothing unproved and does what was asked, as asked.
     const one = validateManifest(ONE).manifest!;
-    expect([one.invariants, one.decisions, one.intent.context, one.intent.link]).toEqual([[], [], "", null]);
+    expect([one.invariants, one.assumptions, one.decisions, one.intent.context, one.intent.link]).toEqual([[], [], [], "", null]);
   });
 
   it("says what is wrong, with the path", () => {
@@ -94,6 +112,7 @@ describe("validateManifest", () => {
       intent: { request: "Do it.", media: "none", why: "It is needed.", other: 2 },
       acceptance_criteria: [{ id: "c1", what: "It works" }],
       invariants: [{ id: "c1", what: "It stays fast" }],
+      assumptions: [{ source: "x" }],
       decisions: [{ what: "x", departs: "yes" }],
       evidence: [{ proves: ["c1", "zz"], how: "npm test", expect: "Passes", output: "ok" }, { proves: [] }],
       media: [{ title: "m", before: "a.svg" }],
@@ -106,6 +125,7 @@ describe("validateManifest", () => {
       "intent.other",
       "intent.media",
       "invariants[0].id",
+      "assumptions[0].what",
       "decisions[0].why",
       "decisions[0].departs",
       "evidence[0].output",
@@ -119,8 +139,10 @@ describe("validateManifest", () => {
     expect(validateManifest([]).issues[0]!.message).toMatch(/JSON object/);
     const refusals = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
     expect(refusals({ acceptance_criteria: [], evidence: [] })).toEqual(["acceptance_criteria needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done"]);
-    // The owner says what must keep working and which choices shaped the change, even when nothing.
-    expect(refusals({ invariants: undefined, decisions: undefined }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
+    // The owner says what must keep working, what the change takes for true and which choices shaped it, even when nothing.
+    // A misspelled field of an assumption is refused, not dropped.
+    expect(refusals({ assumptions: [{ what: "Readers know the file", sorce: "The ticket" }] }).map((x) => x.split(" (")[0])).toEqual(["assumptions[0].sorce unknown field"]);
+    expect(refusals({ invariants: undefined, assumptions: undefined, decisions: undefined }).map((x) => x.split(" ")[0])).toEqual(["invariants", "assumptions", "decisions"]);
     expect(refusals({ invariants: null, decisions: null }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
     // A misspelt field is refused, not dropped: a decision that meant to depart would lose its check.
     expect(refusals({ decisions: [{ what: "It rounds down", why: "Asked.", depart: true }] })).toEqual(["decisions[0].depart unknown field (known: id, what, why, agreed, departs)"]);
@@ -194,7 +216,7 @@ describe("validateManifest", () => {
     expect(issues({ invariants: [{ id: "i1", what: "It still starts" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes", shows: "The test report" }] })).toEqual([]);
   });
 
-  it("keeps it short, and shows the agents the intent, the criteria, the invariants, the decisions and the evidence", () => {
+  it("keeps it short, and shows the agents the intent, the criteria, the invariants, the assumptions, the decisions and the evidence", () => {
     const issues = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
     expect(issues({ decisions: [{ what: "x".repeat(101), why: "y".repeat(161) }] })).toEqual([
       "decisions[0].what is longer than 100 characters: the page is read at a glance, say it shorter",
@@ -215,11 +237,13 @@ describe("validateManifest", () => {
     expect(text).toContain("The problem it solves: Callers need twice the value.\n\nContext that cannot be checked in the branch:\n  f runs a million times a day.");
     expect(text).toContain("- acceptance_criterion:double: f doubles its input\n- acceptance_criterion:c2: The screen shows the doubled values");
     expect(text).toContain("- invariant:i1: A negative number stays negative\n  Why: Callers test the sign.");
+    expect(text).toContain("### Assumptions: what the owner takes for true about the users or the domain\n\n- assumption:a1: Callers never pass a string\n  What backs it, the owner says: Every caller is typed\n- assumption:fast: Users run f on small inputs\n");
     expect(text).toContain("- decision:d1: Zero stays zero instead of raising an error\n  Why: The request did not say; callers pass zero.");
     expect(text).toContain("- decision:order (departs from the intent): The list is sorted by value");
     expect(text).toContain("- evidence:t, proves double, i1\n  How:\n  npx vitest run a.test.ts -t doubles\n  Expect: The test passes; it fails on the base branch");
     const one = renderManifest(validateManifest(ONE).manifest!, "/f");
     expect(one).toContain("### Invariants: what the change must not break\n\nNone, the owner says.");
+    expect(one).toContain("### Assumptions: what the owner takes for true about the users or the domain\n\nNone, the owner says.");
     expect(one).toContain("None, the owner says: the change does what the request asks, as it asks it.");
   });
 
@@ -328,6 +352,11 @@ describe("an evaluation with a manifest", () => {
     // Verify checks each item (✓ or ✗); the other reviewers read the manifest and check none of it.
     expect(verify).toContain("`context`: a check for each item of the owner's below, `ok` true (✓) or false (✗)");
     expect(other).not.toContain("- `context`:");
+    // Verify judges each assumption, and leaves to the user one nothing backs.
+    expect(verify).toContain("does something in the branch or the intent back the assumption");
+    expect(verify).toContain("  - assumption:a1\n  - assumption:fast\n");
+    expect(verify).toContain("- `unconfirmed`: the items you leave to the user, as `decision:<id>` or `assumption:<id>`");
+    expect(verify).toContain("- Each assumption (assumption:<id>)");
     expect(verify).toContain("- `runs`: one entry per evidence item (t, e2):");
     expect(verify).not.toContain("requirements");
     for (const item of ["decision:d1", "diagram:flow", "file:f1"]) expect(other).not.toContain(`  - ${item}\n`);
@@ -500,14 +529,14 @@ describe("an evaluation with a manifest", () => {
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const twice = [...result.context, { ...result.context[0]!, ok: true }];
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate verify checks for manifest items decision:d1/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate verify checks for manifest items assumption:a1/);
     // A ✗ says what fails.
     const mute = result.context.map((c) => ({ ...c, note: "" }));
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/verify marks ✗ without a note saying what fails, for manifest items decision:d1, decision:order, coverage:intent/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/verify marks ✗ without a note saying what fails, for manifest items assumption:a1, assumption:fast, decision:d1, decision:order, coverage:intent/);
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", summary: "" }] }))).toThrow(/the verify summary is empty, though it is ✗: say what fails/);
     // What the page shows the user is short and plain, as the owner's sentences are.
     const unclear = result.context.map((c, i) => ({ ...c, note: i ? "Shown in web/what.ts." : "x".repeat(300) }));
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the verify note on decision:d1 is longer than 240 characters\n- the verify note on decision:order names a file/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the verify note on assumption:a1 is longer than 240 characters\n- the verify note on assumption:fast names a file/);
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", summary: "Point two is not met, as #9 shows." }] }))).toThrow(/the verify summary names a number/);
     evals.submit(e.id, "a1", JSON.stringify(result));
   });

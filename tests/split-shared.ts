@@ -66,6 +66,7 @@ export const MANIFEST = {
   intent: { request: "Parse dates, then show them.", why: "Users need both." },
   acceptance_criteria: [{ id: "parses", what: "The parser parses" }],
   invariants: [],
+  assumptions: [],
   decisions: [{ id: "d1", what: "The parser comes first, the UI after it.", why: "The UI reads its output." }],
   evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes", shows: "The test report" }],
 };

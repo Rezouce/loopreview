@@ -103,15 +103,36 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
   return `<section class="card"><div class="sect">Invariants</div>${body}</section>`;
 }
 
+const TO_CONFIRM = tag("to confirm by you", "warn");
+
+/** Why an item waits for the user, and how they answer: the page is static, the agent records the answer in the manifest. */
+const confirmNote = (why: string) => `<div class="vnote">${esc(why)} Tell the agent that wrote the analysis whether it is true: it records your answer and changes what rests on it.</div>`;
+
+/** The assumptions: what the owner takes for true about the users or the domain; verify checks what backs each, and leaves one nothing backs to the user. */
+function assumptionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): string {
+  const body = m.assumptions.length
+    ? m.assumptions
+        .map((x) => {
+          const key = `assumption:${x.id}`;
+          const confirm = toConfirm.has(key);
+          const unbacked = x.source ? "Its source does not show it, and nothing else in the branch or the request backs it" : "Nothing in the branch or the request backs it";
+          const why = confirm ? confirmNote(`${unbacked}: the change may miss its users if it is false.`) : lowNote(v, key);
+          return item(v, key, x.what, confirm ? TO_CONFIRM : "", `${why}${x.source ? row("Source", x.source) : ""}`, { toConfirm: confirm });
+        })
+        .join("")
+    : `<p class="mut">The owner states no assumption about the users or the domain.</p>`;
+  return `<section class="card"><div class="sect">Assumptions</div>${body}</section>`;
+}
+
 /** The decisions: each choice with why, those that depart from the intent marked; verify checks whether each holds. */
-function decisionsCard(m: Manifest, v: ManifestView, shown: Evaluation): string {
-  // A departure that rests on an agreement verify could not check waits for the user: verify does not check it.
-  const toConfirm = unconfirmed(shown);
+function decisionsCard(m: Manifest, v: ManifestView, toConfirm: Set<string>): string {
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
-          const tags = (d.departs ? tag("departs from the intent", "warn") : "") + (d.departs && toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "");
-          return item(v, `decision:${d.id}`, d.what, tags, `${lowNote(v, `decision:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`);
+          const confirm = toConfirm.has(`decision:${d.id}`);
+          const tags = (d.departs ? tag("departs from the intent", "warn") : "") + (confirm ? TO_CONFIRM : "");
+          const why = confirm ? confirmNote("Its reason is the requester's agreement, and nothing shows they agreed.") : lowNote(v, `decision:${d.id}`);
+          return item(v, `decision:${d.id}`, d.what, tags, `${why}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`, { toConfirm: confirm });
         })
         .join("")
     : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no decision of their own.</p>`;
@@ -161,10 +182,12 @@ export function analysisHTML(data: PageData, open: Map<string, boolean>): string
   const v: ManifestView = { notes: contextNotes(shown), accepted: userAcceptedItems(data.view.remarks), open, fileUrl: fileUrl(data) };
   const status = verifyStatus(e);
   const s: RunState = { runs: verifyRuns(shown), waiting: status === "done" ? "not run" : VERIFY_WAITING[status] };
+  // What verify left to the user: it did not check these.
+  const toConfirm = unconfirmed(shown);
   return `${pageHead(data, "analysis")}<main class="page">
     ${intentCard(data, v)}
     ${impactCard(e, data.tip)}
-    ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, shown) + evidenceCard(m, v, s) : ""}
+    ${m ? assumptionsCard(m, v, toConfirm) + criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, toConfirm) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}
   </main>`;
