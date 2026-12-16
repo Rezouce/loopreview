@@ -451,8 +451,8 @@ page's link again (step 2). Then write, in the user's language, a first line, th
 
 | Id | Mark | Criterion | Title | State |
 |---|---|---|---|---|
-| [3](file:///…/findings/3.html) | 5 | Security | Submit does not check which reviewer hands in | new |
-| [7](file:///…/findings/7.html) | 7 | Design | Extracts are stored instead of read from git | dispute refused |
+| [3](file:///…/findings/3.html) | 5 | Security | `security` Submit does not check which reviewer hands in | new |
+| [7](file:///…/findings/7.html) | 7 | Design | `architecture` Extracts are stored instead of read from git | dispute refused |
 
 Dispute 7 waits for your ruling: accept it or refuse it.
 ```

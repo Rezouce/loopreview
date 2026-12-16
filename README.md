@@ -65,6 +65,17 @@ Ask the agent:
 | "analyse then verify PR 12"             | `lr analyze --pr 12`, then `lr verify --pr 12` once, with no code change.                    |
 | "split it for the pull requests"        | `lr split`, a plan you approve, `lr split --plan`, then `lr impact` on each.                 |
 
+Each remark has a label that says what it is, and its text takes the form that lets you judge it:
+
+| Labels                                                                                   | Its text                                                        |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `bug`, `regression`, `security`, `performance`, `ux`, `outdated-doc`, `missing-test`, `future-trap` | When (a concrete case), Result (what happens instead of what should) |
+| `duplication`, `architecture`, `coupling`, `complexity`                                  | Observation (what the code is), Cost (what it will cost)        |
+| `comment`, `naming`, `style`                                                             | Observation                                                     |
+
+Then comes the fix, and how the reviewer knows, folded. A remark's page gives it as Markdown to
+copy into a GitHub or GitLab comment.
+
 The agent answers each remark: fixed, or disputed with why. A dispute the reviewer refuses stops
 the loop until you settle it (`lr settle`).
 

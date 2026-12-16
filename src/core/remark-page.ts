@@ -6,6 +6,7 @@
 import { VERIFY, STATE_LABEL, type Evaluation, type Extract, type Remark, type RemarkEvent } from "./model.ts";
 import { locationText } from "./extracts.ts";
 import { waitingFor } from "./remarks.ts";
+import { remarkMarkdown, remarkParts } from "./finding-text.ts";
 import { esc, lines, remarkBadge, statusTag, topbar } from "./html.ts";
 
 /** An extract longer than this is folded: the reader opens it. */
@@ -18,6 +19,14 @@ export const FINDINGS_DIR = "findings";
 export const remarkHref = (n: number) => `${FINDINGS_DIR}/${n}.html`;
 
 const block = (label: string, body: string) => (body ? `<div class="blk"><span class="k">${esc(label)}</span><div>${lines(body)}</div></div>` : "");
+
+/** The remark as a pull request comment, to copy: a button where the browser lets it, the text to select anyway. */
+function markdownHTML(r: Remark): string {
+  if (r.criterion === VERIFY) return "";
+  const md = remarkMarkdown(r);
+  return `<details class="md-copy"><summary>Markdown for a GitHub or GitLab comment</summary>
+      <button type="button" class="btn sm" onclick="navigator.clipboard.writeText(this.nextElementSibling.value).then(() => { this.textContent = 'Copied'; })">Copy</button><textarea readonly rows="${md.split("\n").length + 1}" onfocus="this.select()">${esc(md)}</textarea></details>`;
+}
 
 const ROLE: Record<Extract["role"], string> = { problem: "Problem", context: "Context", change: "To change" };
 /** The roles of the owner's locations: where the fix is, or the code that backs a dispute. */
@@ -120,9 +129,11 @@ export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   <main class="page narrow">
     ${nav}
     <section class="card">
-      <div class="hrow wrap">${remarkBadge(r)}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
+      <div class="hrow wrap">${remarkBadge(r)}${r.label ? `<span class="tag">${esc(r.label)}</span>` : ""}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
       <h1 class="ptitle">${esc(r.title)}</h1>
-      ${block("Problem", r.detail)}${block("How we know", r.howYouKnow)}${block("Fix", r.fix)}
+      ${remarkParts(r).map(([name, text]) => block(name, text)).join("")}${block("Fix", r.fix)}
+      ${r.proof ? `<details class="how-known"><summary>How we know</summary><div>${lines(r.proof)}</div></details>` : ""}
+      ${markdownHTML(r)}
       ${next ? `<p class="mut">${esc(next)}</p>` : `<p class="mut">Closed: ${esc(STATE_LABEL[r.state])}.</p>`}
     </section>
     ${where}

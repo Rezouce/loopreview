@@ -168,7 +168,7 @@ function contestedCard(data: PageData): string {
       ? `<div class="crow"><span class="lk">Verify disagrees</span><div>${rich(refused.text)}</div></div>`
       : `<div class="crow"><span class="lk">Verify</span><div class="mut">not checked yet</div></div>`;
     return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${remarkHref(r.number)}">Remark ${r.number}</a><b>${rich(r.title)}</b></div>
-      ${row("Remark", r.detail)}
+      ${row("Remark", r.observation)}
       ${said ? row("The owner", said.text) : ""}${answer}</div>`;
   };
   return `<section class="card"><div class="sect">Disputed by the owner</div>${list.map(contest).join("")}

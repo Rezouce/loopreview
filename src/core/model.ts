@@ -27,6 +27,26 @@ export interface Criterion {
 export const HARMS = ["breaks", "misleads", "slows", "polish"] as const;
 export type Harm = (typeof HARMS)[number];
 
+/**
+ * What a finding is, as its reader names it, by family. The family sets the form of its text, the
+ * one that lets a reader judge it: a scenario for behaviour (when, result), what the code is and
+ * what it will cost for structure (observation, cost), what the code is for polish (observation).
+ */
+export const LABELS = {
+  behavior: ["bug", "regression", "security", "performance", "ux", "outdated-doc", "missing-test", "future-trap"],
+  structure: ["duplication", "architecture", "coupling", "complexity"],
+  polish: ["comment", "naming", "style"],
+} as const;
+export type Family = keyof typeof LABELS;
+export type Label = (typeof LABELS)[Family][number];
+export const ALL_LABELS: readonly Label[] = Object.values(LABELS).flat();
+export const familyOf = (label: Label): Family => (Object.keys(LABELS) as Family[]).find((f) => (LABELS[f] as readonly string[]).includes(label))!;
+
+/** The parts of a finding's text, by family, in the order they are read. */
+export const FAMILY_PARTS = { behavior: ["when", "result"], structure: ["observation", "cost"], polish: ["observation"] } as const satisfies Record<Family, readonly FindingPart[]>;
+export const FINDING_PARTS = ["when", "result", "observation", "cost"] as const;
+export type FindingPart = (typeof FINDING_PARTS)[number];
+
 /** Who meets a problem. */
 export const REACHES = ["normal", "maintainer", "rare"] as const;
 export type Reach = (typeof REACHES)[number];
@@ -336,14 +356,20 @@ export interface Finding {
   reach: Reach;
   /** Derived from its harm and reach (scoreOf): the reviewer gives no score. */
   score: number;
+  /** What it is for its reader; its family sets which parts its text has. */
+  label: Label;
   /** A short title: the problem in a few words. */
   title: string;
-  /** What goes wrong, in which case. */
-  detail: string;
-  /** How the reviewer knows: what it ran and saw, or what the code shows. */
-  howYouKnow: string;
+  /** Behaviour: the concrete action that sets it off, and what happens instead of what should. */
+  when: string;
+  result: string;
+  /** Structure and polish: what the code is; structure: what it will cost. Empty when the family has none. */
+  observation: string;
+  cost: string;
   /** What to do instead, in a sentence or two. */
   fix: string;
+  /** How the reviewer knows: what it ran and saw, or what the code shows. */
+  proof: string;
   /** The code it is about: none for a problem with no code to show. */
   locations: Extract[];
 }
@@ -747,11 +773,16 @@ export interface Remark {
   reach: Reach | null;
   /** Whether it blocks the change, by its criterion's rule: verify's always do. */
   blocking: boolean;
+  /** Null on verify's remarks, whose problem is in `observation`. */
+  label: Label | null;
   title: string;
-  detail: string;
-  /** How its reviewer knows: empty on verify's remarks, whose item shows it. */
-  howYouKnow: string;
+  when: string;
+  result: string;
+  observation: string;
+  cost: string;
   fix: string;
+  /** How its reviewer knows: empty on verify's remarks, whose item shows it. */
+  proof: string;
   /** Its code, as it was when raised. */
   locations: Extract[];
   /** The pass that raised it. */

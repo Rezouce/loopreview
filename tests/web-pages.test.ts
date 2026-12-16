@@ -31,7 +31,7 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}): 
         submittedAt: "2026-12-07T09:00:00.000Z",
         result: {
           summary: [{ criterion: "bugs", score: 5, summary: "" }],
-          findings: found.map((x) => ({ criterion: "bugs", harm: (x.score ?? 5) >= 8 ? "polish" : "breaks", reach: "normal", score: 5, title: "T", detail: "", fix: "", locations: [at("a.ts", 1)], ...x })),
+          findings: found.map((x) => ({ criterion: "bugs", harm: (x.score ?? 5) >= 8 ? "polish" : "breaks", reach: "normal", score: 5, title: "T", label: "bug", when: "", result: "", observation: "", cost: "", proof: "", fix: "", locations: [at("a.ts", 1)], ...x })),
           context: [],
         },
       },
@@ -48,8 +48,8 @@ const step = (by: string, action: RemarkEvent["action"], state: RemarkState, tex
 
 /** A remark on bugs, raised by a1, in a state. */
 const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", detail: "Its detail.", howYouKnow: "", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
-  return { ...r, history: [step("a1", "raised", "new", r.detail), ...history] };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, harm: "breaks", reach: "normal", blocking: true, title: "A problem", label: "bug", when: "Two items are in the cart.", result: "Its detail.", observation: "", cost: "", proof: "", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  return { ...r, history: [step("a1", "raised", "new", r.result), ...history] };
 };
 
 describe("the Review tab", () => {
@@ -84,7 +84,7 @@ describe("the Review tab", () => {
   });
 
   it("lists every remark by its number, the worst first in each card, each a link to its own page", () => {
-    const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, locations: [], title: "No test", detail: "Untested.", fix: "Test it." }]);
+    const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, locations: [], title: "No test", result: "Untested.", fix: "Test it." }]);
     const html = review(e);
     expect(html).toContain('<span class="n r">3</span>to fix');
     expect(html).toContain('<span class="n m">1</span>minor');
@@ -358,7 +358,7 @@ describe("the Analysis tab", () => {
   });
 
   it("shows the owner's open disputes of verify's remarks, each linking to its remark's page", () => {
-    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, harm: null, reach: null, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", locations: [] };
+    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, harm: null, reach: null, label: null, title: "The acceptance criteria cover the intent", observation: "Nothing checks a long comment.", locations: [] };
     const owner = step("owner", "answered_disputed", "disputed", "The limit is the column's.");
     const contested = remark({ ...over, state: "dispute_refused" }, [owner, step("a1", "disagree", "dispute_refused", "Nothing says so.")]);
     const data = page(judged);
@@ -725,8 +725,18 @@ describe("a remark's page", () => {
     const html = remarkPageHTML(r, { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
     expect(html).toMatch(/the owner says it is fixed.*The fix.*return x \* 3;.*fix refused.*return x \* 2;/s);
   });
-  it("says how its reviewer knows, between the problem and the fix", () => {
-    const html = remarkPageHTML(remark({ howYouKnow: "Run on two items, the total doubles.", fix: "Add it once." }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
-    expect(html).toMatch(/Problem.*Its detail\..*How we know.*Run on two items, the total doubles\..*Fix.*Add it once\./s);
+  it("shows the parts of the remark's family, then its fix, with how its reviewer knows folded, and its Markdown for a forge comment", () => {
+    const html = remarkPageHTML(remark({ proof: "Run on two items, the total doubles.", fix: "Add it once." }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    expect(html).toMatch(/<span class="tag">bug<\/span>.*When.*Two items are in the cart\..*Result.*Its detail\..*Fix.*Add it once\..*<details class="how-known"><summary>How we know<\/summary>.*Run on two items, the total doubles\./s);
+    expect(html).toContain("<textarea readonly");
+    expect(html).toContain("`bug` **A problem**\n\n- **When:** Two items are in the cart.\n- **Result:** Its detail.\n- **Fix:** Add it once.\n\n&lt;details&gt;&lt;summary&gt;How we know&lt;/summary&gt;\n\nRun on two items, the total doubles.\n&lt;/details&gt;\n");
+  });
+  it("shows a structure remark as what the code is and what it costs, and no Markdown for verify's", () => {
+    const parts = { label: "duplication" as const, when: "", result: "", observation: "The rate is written twice.", cost: "One copy will be missed." };
+    const html = remarkPageHTML(remark(parts), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    expect(html).toMatch(/Observation.*The rate is written twice\..*Cost.*One copy will be missed\./s);
+    const check = remarkPageHTML(remark({ criterion: "verify", item: "coverage:intent", label: null, when: "", result: "", observation: "Nothing checks a long comment.", locations: [] }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    expect(check).toMatch(/Problem.*Nothing checks a long comment\./s);
+    expect(check).not.toContain("<textarea");
   });
 });

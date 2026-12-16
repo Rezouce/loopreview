@@ -5,7 +5,7 @@ import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, userAccepted
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 
-const finding = (criterion: string, title: string, score = 3): Finding => ({ criterion, harm: "breaks", reach: "normal", score, title, detail: `${title}.`, howYouKnow: "", fix: "Fix it.", locations: [] });
+const finding = (criterion: string, title: string, score = 3): Finding => ({ criterion, harm: "breaks", reach: "normal", score, title, label: "bug", when: "", result: `${title}.`, observation: "", cost: "", proof: "", fix: "Fix it.", locations: [] });
 
 let clock = 0;
 const tick = () => new Date(Date.UTC(2026, 11, 7, 9, 0, clock++)).toISOString();
