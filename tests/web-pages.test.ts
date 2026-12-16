@@ -8,6 +8,7 @@ import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
 import { VERIFY_CRITERION, DEFAULT_CRITERIA, HARMS, REACHES } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
+import { remarkMarkdown } from "../src/core/finding-text.ts";
 import type { Agent, AgentResult, Evaluation, Extract, Finding, Remark, RemarkEvent, RemarkState } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { passEvents } from "./helpers.ts";
@@ -87,6 +88,8 @@ describe("the Review tab", () => {
     const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, locations: [], title: "No test", result: "Untested.", fix: "Test it." }]);
     const html = review(e);
     expect(html).toContain('<span class="n r">3</span>to fix');
+    // Each row shows its label beside its criterion.
+    expect(html).toContain('<span class="tag lbl">bug</span><span class="chip">');
     expect(html).toContain('<span class="n m">1</span>minor');
     expect(html).toContain("<h2>To fix</h2><span class=\"mut\">blocking by their criterion&#39;s rule: bugs: breaks or misleads, any reach</span>");
     expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "4 No test", "2 Meh", "3 Nit"]);
@@ -364,6 +367,7 @@ describe("the Analysis tab", () => {
     const data = page(judged);
     const html = analysisHTML({ ...data, view: { ...data.view, remarks: [contested] } }, new Map());
     expect(html).toMatch(/Disputed by the owner.*<a class="pill k-warn" href="findings\/4\.html">Remark 4<\/a>.*The limit is the column&#39;s\..*Verify disagrees.*Nothing says so\./s);
+    expect(html).toMatch(/<span class="lk">Remark<\/span><div>Nothing checks a long comment\.<\/div>/);
     expect(analysisHTML(data, new Map())).not.toContain("Disputed by the owner");
     // A fix, and a dispute accepted, are no open disputes.
     const fixed = remark({ ...over, state: "fix_refused" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a1", "not_fixed", "fix_refused", "No.")]);
@@ -727,9 +731,9 @@ describe("a remark's page", () => {
   });
   it("shows the parts of the remark's family, then its fix, with how its reviewer knows folded, and its Markdown for a forge comment", () => {
     const html = remarkPageHTML(remark({ proof: "Run on two items, the total doubles.", fix: "Add it once." }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
-    expect(html).toMatch(/<span class="tag">bug<\/span>.*When.*Two items are in the cart\..*Result.*Its detail\..*Fix.*Add it once\..*<details class="how-known"><summary>How we know<\/summary>.*Run on two items, the total doubles\./s);
-    expect(html).toContain("<textarea readonly");
-    expect(html).toContain("`bug` **A problem**\n\n- **When:** Two items are in the cart.\n- **Result:** Its detail.\n- **Fix:** Add it once.\n\n&lt;details&gt;&lt;summary&gt;How we know&lt;/summary&gt;\n\nRun on two items, the total doubles.\n&lt;/details&gt;\n");
+    expect(html).toMatch(/<span class="tag lbl">bug<\/span>.*When.*Two items are in the cart\..*Result.*Its detail\..*Fix.*Add it once\..*<details class="how-known"><summary>How we know<\/summary>.*Run on two items, the total doubles\./s);
+    expect(html).toContain('<textarea readonly aria-label="Markdown of remark 1"');
+    expect(html).toContain("`bug` **A problem**\n\n- **When:** Two items are in the cart.\n- **Result:** Its detail.\n- **Fix:** Add it once.\n- **Where:** `a.ts:2`\n\n&lt;details&gt;&lt;summary&gt;How we know&lt;/summary&gt;\n\nRun on two items, the total doubles.\n&lt;/details&gt;\n");
   });
   it("shows a structure remark as what the code is and what it costs, and no Markdown for verify's", () => {
     const parts = { label: "duplication" as const, when: "", result: "", observation: "The rate is written twice.", cost: "One copy will be missed." };
@@ -738,5 +742,12 @@ describe("a remark's page", () => {
     const check = remarkPageHTML(remark({ criterion: "verify", item: "coverage:intent", label: null, when: "", result: "", problem: "Nothing checks a long comment.", locations: [] }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
     expect(check).toMatch(/Problem.*Nothing checks a long comment\./s);
     expect(check).not.toContain("<textarea");
+  });
+});
+
+describe("remarkMarkdown", () => {
+  it("keeps each part on its own line of the list, its line breaks turned to spaces", () => {
+    const md = remarkMarkdown({ label: "bug", title: "T", when: "One.\nTwo.", result: "Three.\n\nFour.", observation: "", cost: "", problem: "", fix: "Fix.", proof: "", locations: [] });
+    expect(md).toBe("`bug` **T**\n\n- **When:** One. Two.\n- **Result:** Three. Four.\n- **Fix:** Fix.\n");
   });
 });

@@ -43,7 +43,7 @@ export const statusTone = (r: Pick<Remark, "state">) =>
   isClosed(r.state) ? "ok" : r.state === "new" ? "" : r.state === "fixed" || r.state === "disputed" ? "warn" : "bad";
 
 /** A remark's label as a tag: none on verify's. */
-export const labelTag = (r: Pick<Remark, "label">) => (r.label ? `<span class="tag">${esc(r.label)}</span>` : "");
+export const labelTag = (r: Pick<Remark, "label">) => (r.label ? `<span class="tag lbl">${esc(r.label)}</span>` : "");
 
 /** A remark's state as a tag in its colour. */
 export const statusTag = (r: Pick<Remark, "state">) => `<span class="tag ${statusTone(r)}">${esc(STATE_LABEL[r.state])}</span>`;

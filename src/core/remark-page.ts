@@ -25,7 +25,7 @@ function markdownHTML(r: Remark): string {
   if (r.criterion === VERIFY) return "";
   const md = remarkMarkdown(r);
   return `<details class="md-copy"><summary>Markdown for a GitHub or GitLab comment</summary>
-      <button type="button" class="btn sm" onclick="navigator.clipboard.writeText(this.nextElementSibling.value).then(() => { this.textContent = 'Copied'; })">Copy</button><textarea readonly rows="${md.split("\n").length + 1}" onfocus="this.select()">${esc(md)}</textarea></details>`;
+      <button type="button" class="btn sm" onclick="navigator.clipboard.writeText(this.nextElementSibling.value).then(() => { this.textContent = 'Copied'; })">Copy</button><textarea readonly aria-label="Markdown of remark ${r.number}" rows="${md.split("\n").length + 1}" onfocus="this.select()">${esc(md)}</textarea></details>`;
 }
 
 const ROLE: Record<Extract["role"], string> = { problem: "Problem", context: "Context", change: "To change" };

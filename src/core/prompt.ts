@@ -203,7 +203,7 @@ export function renderRemarks(remarks: Remark[]): string {
       return [
         `- ${remarkLine(r)}`,
         `  ${r.blocking ? "It blocks the change: the owner must fix it now." : "It is minor: the owner fixes it now or leaves the code as is."}`,
-        ...(remarkPlain(r) ? [`  The remark: ${cut(remarkPlain(r), DETAIL_MAX)}`] : []),
+        ...(remarkPlain(r) ? [`  The remark: ${remarkPlain(r)}`] : []),
         ...(r.fix ? [`  Its fix: ${cut(r.fix, DETAIL_MAX)}`] : []),
         ...(r.proof ? [`  How its reviewer knew: ${cut(r.proof, DETAIL_MAX)}`] : []),
         ...extracts("Its code, as stored when it was raised", r.locations),
@@ -865,7 +865,7 @@ export function resultIssues(
       if (proof) out.push(`the proof of ${name} ${proof}`);
     }
     for (const { v, remark } of judged) {
-      const why = unplain(v.note, NOTE_MAX);
+      const why = unplain(v.note, NOTE_MAX, isVerify);
       if (why) out.push(`the ${c} verdict note on remark ${v.remark} ${why}`);
       if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && remark?.locations.length)
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);

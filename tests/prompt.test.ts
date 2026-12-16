@@ -144,10 +144,10 @@ describe("buildPrompt", () => {
 
   it("gives a reviewer the open remarks it was asked about, each with where it stands and the owner's answer", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
-    const remarks = [remark({ number: 1, label: "bug", when: "", result: "The tax is added twice.", observation: "", cost: "", proof: "A total of 10 prints 12." }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
+    const remarks = [remark({ number: 1, label: "bug", when: "", result: "The tax is added twice.", observation: "", cost: "", proof: "A total of 10 prints 12.", fix: "Add the tax once." }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
     const p = buildPrompt(spec, agent(["bugs"], [1, 2]), files, remarks);
     expect(p).toContain("## Your open remarks");
-    expect(p).toContain("  The remark: Result: The tax is added twice.\n  How its reviewer knew: A total of 10 prints 12.\n");
+    expect(p).toContain("  The remark: Result: The tax is added twice.\n  Its fix: Add the tax once.\n  How its reviewer knew: A total of 10 prints 12.\n");
     expect(p).toContain("- 1 [bugs 4/10] Wrong total (src/a.ts:3)");
     expect(p).toContain("Where it stands: fixed, to verify: the owner says it is fixed: judge the fix.");
     expect(p).toContain("The owner says it is fixed:\n  Fixed in the head.");
@@ -155,6 +155,9 @@ describe("buildPrompt", () => {
     expect(p).not.toContain("Not asked");
     expect(p).toContain("- `verdicts`: one entry per open remark listed above (1 → bugs, 2 → bugs): `remark` its number, `verdict` one of fixed/not_fixed, agree/disagree as its state allows.");
     expect(buildPrompt(spec, agent(["bugs"]), files, remarks)).not.toContain("## Your open remarks");
+    // Each part holds up to 300 characters: the reviewer who judges again reads both whole.
+    const long = remark({ number: 1, when: "w".repeat(295), result: "r".repeat(299) + "Z" }, "fixed");
+    expect(buildPrompt(spec, agent(["bugs"], [1]), files, [long])).toContain(`  The remark: When: ${"w".repeat(295)} Result: ${"r".repeat(299)}Z\n`);
   });
 
   it("lists deleted, renamed and binary files by their size", () => {
@@ -438,11 +441,26 @@ describe("resultIssues", () => {
       'the bugs finding "No cost" has no `cost`: a duplication says `observation` and `cost`',
       'the bugs finding "Mixed" has a `cost`, which a comment does not have: leave it empty, and say it in `observation`',
     ]);
+    // Each part holds a case, not a page; a title stays a few words.
+    expect(check({ ...bug, title: "Long result", result: "y".repeat(301) }, { ...bug, title: "One two three four five six seven eight nine ten eleven twelve thirteen" })).toEqual([
+      'the result of the bugs finding "Long result" is longer than 300 characters',
+      'the bugs finding "One two three four five six seven eight nine ten eleven twelve thirteen" is longer than 12 words',
+    ]);
+    expect(check({ ...bug, result: "y".repeat(300) }, { ...bug, title: "One two three four five six seven eight nine ten eleven twelve" })).toEqual([]);
     expect(check({ ...bug, title: "Rated polish", harm: "polish" }, { ...nit, title: "Rated breaks", harm: "breaks" }, { ...copy, title: "Copy that breaks", harm: "breaks" })).toEqual([
       'the bugs finding "Rated polish" is a bug, which is behaviour, rated polish: a behaviour problem breaks, misleads or slows; for wording or looks, use a polish label',
       'the bugs finding "Rated breaks" is a comment rated breaks: what breaks something is behaviour, so give it a behaviour label (bug, regression…) with its `when` and `result`',
       'the bugs finding "Copy that breaks" is a duplication rated breaks: what breaks something is behaviour, so give it a behaviour label (bug, regression…) with its `when` and `result`',
     ]);
+  });
+
+  it("lets a reviewer's verdict note name a file, as its finding may, and verify's not", () => {
+    const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], findings: [], context: [], verdicts: [{ remark: 1, criterion: "bugs", verdict: "holds" as const, note: "The fix is still missing in src/core/remarks.ts.", locations: [at("src/core/remarks.ts", 3)] }] };
+    expect(resultIssues(ok, ["bugs"], null, [remark({ number: 1 })])).toEqual([]);
+    const byVerify = { ...ok, summary: [{ criterion: "verify", score: 0, summary: "One item fails." }], verdicts: [{ ...ok.verdicts[0]!, criterion: "verify", verdict: "agree" as const, locations: [] }] };
+    expect(resultIssues(byVerify, ["verify"], null, [remark({ number: 1, criterion: "verify", item: "coverage:intent", label: null, locations: [] }, "disputed")])).toContain(
+      "the verify verdict note on remark 1 names a file: say what the reader sees, and list the files in files",
+    );
   });
 
   it("asks the summary to say what keeps its criterion from 10", () => {

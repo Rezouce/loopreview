@@ -258,8 +258,9 @@ The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
 **Review** (every remark of the branch, grouped by state, each row linking to the remark's page),
 plus **Split** once the head is split (each chunk with its ratings and its open remarks). Next
 to it, one static page per remark
-(`findings/<n>.html`): its number, score, criterion, title and state, the problem, how its reviewer knows, the fix, its
-extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
+(`findings/<n>.html`): its number, score, label, criterion, title and state, the parts of its
+label's family (verify's: its problem), the fix, how its reviewer knows (folded), its Markdown
+for a GitHub or GitLab comment (folded), its extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
 user's ruling); Previous and Next links, and a link back,
 all relative with no anchor, so that it opens from a `file:///` link. lr writes a remark's page
 again only when it changed, and never removes one: a remark never goes away.
