@@ -750,4 +750,9 @@ describe("remarkMarkdown", () => {
     const md = remarkMarkdown({ label: "bug", title: "T", when: "One.\nTwo.", result: "Three.\n\nFour.", observation: "", cost: "", problem: "", fix: "Fix.", proof: "", locations: [] });
     expect(md).toBe("`bug` **T**\n\n- **When:** One. Two.\n- **Result:** Three. Four.\n- **Fix:** Fix.\n");
   });
+  it("says where its code is, with only the path and lines as code", () => {
+    const at = (side: "head" | "base", lineEnd: number) => ({ path: "src/a.ts", lineStart: 3, lineEnd, side, role: "problem" as const, note: "", commit: "c", lines: [] });
+    const md = remarkMarkdown({ label: "bug", title: "T", when: "W.", result: "R.", observation: "", cost: "", problem: "", fix: "", proof: "", locations: [at("head", 5), at("base", 3)] });
+    expect(md).toContain("- **Where:** `src/a.ts:3-5`, `src/a.ts:3` before the change\n");
+  });
 });

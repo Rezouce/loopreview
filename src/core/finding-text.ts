@@ -3,7 +3,6 @@
 // all read it from here, so it reads the same everywhere.
 
 import { FAMILY_PARTS, familyOf, type FindingPart, type Remark } from "./model.ts";
-import { locationText } from "./extracts.ts";
 
 export const PART_NAME: Record<FindingPart, string> = { when: "When", result: "Result", observation: "Observation", cost: "Cost" };
 
@@ -26,7 +25,8 @@ export const remarkPlain = (r: RemarkText) => remarkParts(r).map(([name, text]) 
  * a list, and its proof folded. Only what both forges render: bold, lists, inline code, <details>.
  */
 export function remarkMarkdown(r: RemarkText & Pick<Remark, "title" | "fix" | "proof" | "locations">): string {
-  const where = r.locations.map((l) => `\`${locationText(l)}\``).join(", ");
+  // Only the path and lines are code: "before the change" is read as words.
+  const where = r.locations.map((l) => `\`${l.path}:${l.lineStart}${l.lineEnd !== l.lineStart ? `-${l.lineEnd}` : ""}\`${l.side === "base" ? " before the change" : ""}`).join(", ");
   const items = [...remarkParts(r), ...(r.fix ? [["Fix", r.fix] as [string, string]] : []), ...(where ? [["Where", where] as [string, string]] : [])].map(([name, text]) => `- **${name}:** ${text.replace(/\n+/g, " ")}`);
   const proof = r.proof ? `\n\n<details><summary>How we know</summary>\n\n${r.proof}\n</details>` : "";
   return `${labelPrefix(r)}**${r.title}**\n\n${items.join("\n")}${proof}\n`;
