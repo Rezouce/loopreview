@@ -45,6 +45,7 @@ import { verifyItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MED
 import { validateResponses } from "./responses.ts";
 import { askedRemarks, deriveRemarks, refusedAnswer, remarksToJudge, waitingFor } from "./remarks.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
+import { loadConventions } from "./conventions.ts";
 import { readAt, type CodeSource } from "./extracts.ts";
 
 export interface NewAgent {
@@ -814,12 +815,16 @@ lr help manifest gives the format, with an example.`);
           setCheckoutOwner(r.checkout, { ...owner, from: null });
         }
         // The pass sees the analysis and the remarks as they were when it was briefed, and is judged against them.
-        const prompt = buildPrompt(this.asBriefed(e, a), a, this.diffOf({ id, baseSha: a.baseSha, headSha: a.headSha }).files, deriveRemarks(e, events, a.seen), {
+        const files = this.diffOf({ id, baseSha: a.baseSha, headSha: a.headSha }).files;
+        // Verify judges the result, not the code: it gets no conventions.
+        const conventions = a.criteria.includes(VERIFY) ? [] : loadConventions(this.root, a.baseSha, files.flatMap((f) => [f.path, f.oldPath]));
+        const prompt = buildPrompt(this.asBriefed(e, a), a, files, deriveRemarks(e, events, a.seen), {
           filesDir: this.filesDir(id),
           checkout: r.checkout,
           resultFile: r.result,
           submit: submit(a.id),
           reusedFrom: r.reusedFrom,
+          conventions,
         });
         writeFileSync(r.prompt, prompt);
         return r;

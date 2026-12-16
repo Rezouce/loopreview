@@ -4,7 +4,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { git, revParse } from "./git.ts";
+import { git, regularFiles, revParse } from "./git.ts";
 import { DEFAULT_BLOCKS, DEFAULT_CRITERIA, HARMS, REACHES, VERIFY, LrError, type BlockRule, type Criterion } from "./model.ts";
 
 export const CRITERIA_DIR = join(".loopreview", "criteria");
@@ -29,11 +29,9 @@ export function loadCriteria(root: string, home: string, base?: string, label = 
     const folder = ".loopreview/criteria";
     const tree = git(root, ["ls-tree", ref, "--", folder]);
     if (tree.startsWith("040000 tree ")) {
-      const entries = git(root, ["ls-tree", "-z", `${ref}:${folder}`]).split("\0");
-      const files = entries.flatMap((entry) => {
-        const match = /^100(?:644|755) blob ([a-f0-9]+)\t([a-z][a-z0-9-]*\.md)$/.exec(entry);
-        return match ? [{ name: match[2]!, text: git(root, ["cat-file", "blob", match[1]!]) }] : [];
-      });
+      const files = regularFiles(git(root, ["ls-tree", "-z", `${ref}:${folder}`]))
+        .filter(({ path }) => /^[a-z][a-z0-9-]*\.md$/.test(path))
+        .map(({ blob, path }) => ({ name: path, text: git(root, ["cat-file", "blob", blob]) }));
       return makeSet(`${label}:${folder}`, files);
     }
     return loadFolder(join(home, CRITERIA_DIR));

@@ -145,6 +145,14 @@ export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
 
+/** The regular files (no link, no folder, no submodule) of `git ls-tree -z` output: each blob with its path. */
+export function regularFiles(lsTree: string): { blob: string; path: string }[] {
+  return lsTree.split("\0").flatMap((entry) => {
+    const match = /^100(?:644|755) blob ([a-f0-9]+)\t(.+)$/.exec(entry);
+    return match ? [{ blob: match[1]!, path: match[2]! }] : [];
+  });
+}
+
 /** The path of every file and submodule a commit holds, from the root of the repository: no folder. */
 export function trackedPaths(cwd: string, sha: string): Set<string> {
   // ls-tree reads the tree only: a submodule's commit, which is not in this repository, is listed too.

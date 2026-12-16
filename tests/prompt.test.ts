@@ -127,6 +127,16 @@ describe("buildPrompt", () => {
     expect(p).toContain("There is no later: each finding is a problem to fix in this change");
   });
 
+  it("keeps a remark fixed another way open when the proposed fix was better, saying why", () => {
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
+    for (const criteria of [["bugs"], ["verify"]]) {
+      const p = buildPrompt(spec, agent(criteria, [1]), files, [remark({ number: 1, criterion: criteria[0]! }, "fixed", "Fixed on the cause.")]);
+      expect(p).not.toContain("whatever the way");
+      expect(p).toContain("A fix made another way than proposed is `fixed` only when it is as good as the proposed one: compare them, with the owner's reason for their choice.");
+      expect(p).toContain("When the proposed fix was better (it fits a rule the project already applies, or covers cases the owner's does not), the fix is `not_fixed`, and the note says why the proposed fix was better.");
+    }
+  });
+
   it("gives a reviewer the open remarks it was asked about, each with where it stands and the owner's answer", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
     const remarks = [remark({ number: 1, detail: "The tax is added twice.", howYouKnow: "A total of 10 prints 12." }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];

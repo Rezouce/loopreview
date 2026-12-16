@@ -102,6 +102,11 @@ reach: normal, maintainer
 Read the README and the help of every command the change touches…
 ```
 
+The reviewers of the code also get the repository's `AGENTS.md` and `CLAUDE.md`, at its root and
+in the folders the change touches, as they are at the base: a branch that edits them is judged by
+the rules it started from. Each reviewer keeps the rules that bear on its criteria. Verify does
+not get them: it judges the result, not the code.
+
 ## In the terminal
 
 ```sh

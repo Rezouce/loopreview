@@ -5,6 +5,7 @@ import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, rating
 import { hunkCoordinates, pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
+import { fenceFor } from "./markdown.ts";
 import { LrError } from "./model.ts";
 
 export { chunksDepthFirst, isWebUrl, type Change, type Split, type SplitChunk };
@@ -452,7 +453,7 @@ export const escapeMarkdown = (text: string) =>
     .replace(/\b(www)\./gi, "$1\\.");
 
 const codeSpan = (text: string) => {
-  const fence = "`".repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
+  const fence = fenceFor(text, 1);
   return fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``;
 };
 
