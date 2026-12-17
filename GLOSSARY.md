@@ -154,9 +154,18 @@ lowest counts. A score orders and colours remarks; whether one blocks is its cri
 rule.
 
 **Finding**:
-A concrete problem a reviewer reports in a pass, with its criterion, its harm and reach, a short title, its
-detail, how its reviewer knows, the fix and its locations. Each finding becomes a remark.
+A concrete problem a reviewer reports in a pass, with its criterion, its harm and reach, its label,
+a short title, the parts of its text its label's family asks for, the fix, how its reviewer knows
+(its proof) and its locations. Each finding becomes a remark.
 _Avoid_: issue, comment
+
+**Label** and **family**:
+What a finding is, for its reader (`bug`, `missing-test`, `duplication`, `comment`…). Each label
+belongs to a family, which sets the form of the finding's text, the one that lets a reader judge
+it: behaviour tells a scenario (`when`: a concrete action; `result`: what happens instead of what
+should), structure says what the code is and what it will cost (`observation`, `cost`), polish
+says what the code is (`observation`). A behaviour label is never rated `polish`, nor a structure
+or polish one `breaks`. Verify's remarks have none: their problem is their item's note.
 
 **Location**:
 Lines of a file a finding, a reviewer's verdict or an owner's response is about: a path, a line range,
@@ -249,8 +258,9 @@ The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
 **Review** (every remark of the branch, grouped by state, each row linking to the remark's page),
 plus **Split** once the head is split (each chunk with its ratings and its open remarks). Next
 to it, one static page per remark
-(`findings/<n>.html`): its number, score, criterion, title and state, the problem, how its reviewer knows, the fix, its
-extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
+(`findings/<n>.html`): its number, score, label, criterion, title and state, the parts of its
+label's family (verify's: its problem), the fix, how its reviewer knows (folded), its Markdown
+for a GitHub or GitLab comment (folded), its extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
 user's ruling); Previous and Next links, and a link back,
 all relative with no anchor, so that it opens from a `file:///` link. lr writes a remark's page
 again only when it changed, and never removes one: a remark never goes away.

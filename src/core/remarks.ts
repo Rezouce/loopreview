@@ -21,6 +21,7 @@ import {
   type Verdict,
 } from "./model.ts";
 import { whereText } from "./extracts.ts";
+import { remarkPlain } from "./finding-text.ts";
 import { blocksBy, ruleOf } from "./scores.ts";
 
 /** Where a remark is, as lr show and the prompts write it: a verify remark is on the request. */
@@ -127,11 +128,11 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
-  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "title" | "detail" | "howYouKnow" | "fix" | "locations">) => {
+  const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "harm" | "reach" | "label" | "title" | "when" | "result" | "observation" | "cost" | "problem" | "fix" | "proof" | "locations">) => {
     // Verify's remarks are its items marked ✗: they always block. A reviewer's blocks by its criterion's rule.
     const blocking = !x.harm || !x.reach || blocksBy(ruleOf(e, x.criterion), { harm: x.harm, reach: x.reach });
     const r: Remark = { number: remarks.length + 1, ...x, blocking, agent: a.id, state: "new", ruling: null, history: [] };
-    step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
+    step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: remarkPlain(x), locations: x.locations }, "new");
     remarks.push(r);
     trackVerifyItem(r);
   };
@@ -147,13 +148,13 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
       step(r, { at, by: a.id, commit: a.headSha, action: v.verdict, text: v.note, locations: v.locations ?? [] }, AFTER[v.verdict] ?? r.state);
       trackVerifyItem(r);
     }
-    for (const f of result.findings) if (a.criteria.includes(f.criterion)) raise(a, at, { ...f, item: null });
+    for (const f of result.findings) if (a.criteria.includes(f.criterion)) raise(a, at, { ...f, problem: "", item: null });
     const accepted = userAcceptedItems(remarks);
     if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
         if (isCheckOk(c.score) || openItems.has(c.item)) continue;
         if (accepted.has(c.item) && acceptedAs.get(c.item) === c.definition) continue;
-        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, title: c.title ?? c.item, detail: c.note, howYouKnow: "", fix: "", locations: [] });
+        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, harm: null, reach: null, label: null, title: c.title ?? c.item, when: "", result: "", observation: "", cost: "", problem: c.note, fix: "", proof: "", locations: [] });
       }
   };
   const applyResponseOrRuling = (ev: Exclude<EvalEvent, { type: "pass" }>) => {

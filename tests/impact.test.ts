@@ -153,12 +153,12 @@ describe("lr impact --submit on a split", () => {
     const ratings = goodRatings(head);
     const parser = ratings.rated[0]!;
     parser.blast_radius = axis("low", "Only src/parser.ts changes.", [at("src/parser.ts", 1, 9)]);
-    parser.complexity = axis("low", `${"word ".repeat(30)}end.`, [at("src/missing.ts", 1, 1), { path: "src/parser.ts" }]);
+    parser.complexity = axis("low", `${"word ".repeat(31)}end.`, [at("src/missing.ts", 1, 1), { path: "src/parser.ts" }]);
     parser.damage = axis("low", `${"Short one. ".repeat(30)}`, [...Array.from({ length: 6 }, () => at("src/parser.ts", 1, 1)).map((x, i) => (i ? x : { ...x, note: "n".repeat(241) }))]);
     const refused = await lr("impact", "--submit", writeRatings(ratings));
     expect(refused.err).toContain("split/parser.blast_radius.why names a file");
     expect(refused.err).toContain("split/parser.blast_radius.code[0]: lines 1-9 of \"src/parser.ts\" fall outside the file");
-    expect(refused.err).toContain("split/parser.complexity.why has a sentence of more than 25 words");
+    expect(refused.err).toContain("split/parser.complexity.why has a sentence of more than 30 words");
     expect(refused.err).toContain('split/parser.complexity.code[0]: "src/missing.ts" is no file of the head');
     expect(refused.err).toContain("split/parser.complexity.code[1]: its line_start null is not a line number");
     expect(refused.err).toContain("split/parser.damage.why is longer than 300 characters");

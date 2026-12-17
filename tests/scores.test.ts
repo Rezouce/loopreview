@@ -33,12 +33,12 @@ describe("scores", () => {
       result: {
         summary: [{ criterion: "bugs", score: 6, summary: "" }, { criterion: "quality", score: 1, summary: "not asked" }],
         findings: [
-          { criterion: "bugs", harm: "breaks", reach: "normal", score: 3, title: "t", detail: "", howYouKnow: "", fix: "", ...noWhere },
-          { criterion: "security", harm: "polish", reach: "normal", score: 9, title: "s", detail: "", howYouKnow: "", fix: "", ...noWhere },
+          { criterion: "bugs", harm: "breaks", reach: "normal", score: 3, title: "t", label: "bug", when: "", result: "", observation: "", cost: "", proof: "", fix: "", ...noWhere },
+          { criterion: "security", harm: "polish", reach: "normal", score: 9, title: "s", label: "bug", when: "", result: "", observation: "", cost: "", proof: "", fix: "", ...noWhere },
         ],
       },
     }),
-    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ criterion: "bugs", harm: "slows", reach: "normal", score: 7, title: "u", detail: "", howYouKnow: "", fix: "", ...noWhere }] } }),
+    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ criterion: "bugs", harm: "slows", reach: "normal", score: 7, title: "u", label: "bug", when: "", result: "", observation: "", cost: "", proof: "", fix: "", ...noWhere }] } }),
     agent({ id: "a3", criteria: ["intent"], status: "waiting" }),
   ]);
 
@@ -51,7 +51,7 @@ describe("scores", () => {
       criteria: ["all", "constructor"],
       result: {
         summary: [{ criterion: "all", score: 9, summary: "" }, { criterion: "constructor", score: 5, summary: "" }],
-        findings: [{ criterion: "constructor", harm: "misleads", reach: "normal", score: 5, title: "c", detail: "", howYouKnow: "", fix: "", ...noWhere }],
+        findings: [{ criterion: "constructor", harm: "misleads", reach: "normal", score: 5, title: "c", label: "bug", when: "", result: "", observation: "", cost: "", proof: "", fix: "", ...noWhere }],
       },
     })]);
     expect(overall(custom)).toEqual({ all: 9, constructor: 5 });
@@ -85,7 +85,7 @@ describe("the latest passes", () => {
 });
 
 describe("the remarks to fix", () => {
-  const finding = (criterion: string, harm: Harm, reach: Reach) => ({ criterion, harm, reach, score: scoreOf(harm, reach), title: `${criterion} ${harm} ${reach}`, detail: "", howYouKnow: "", fix: "", ...noWhere });
+  const finding = (criterion: string, harm: Harm, reach: Reach) => ({ criterion, harm, reach, score: scoreOf(harm, reach), title: `${criterion} ${harm} ${reach}`, label: "bug" as const, when: "", result: "", observation: "", cost: "", proof: "", fix: "", ...noWhere });
   const titles = (e: Evaluation, open: (p: Remark) => boolean) =>
     deriveRemarks(e, events ?? e.agents.map((a, i) => published(i + 1, a))).filter((p) => isOpen(p) && open(p)).map((p) => p.title);
   let events: EvalEvent[] | null = null;

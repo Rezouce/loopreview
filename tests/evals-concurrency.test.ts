@@ -353,7 +353,7 @@ describe("what a command reads while others write", () => {
     // A pass hands in between reading the evaluation and reading its events.
     writeFileSync(join(repo.dir, "src", "t.ts"), "");
     const [r] = evals.brief(e.id, () => "lr submit");
-    const result = { ...fakeResult(readFileSync(r!.prompt, "utf8"), ["tests"]), findings: [{ criterion: "tests", harm: "breaks", reach: "normal", title: "Untested factor", detail: "No test.", how_you_know: "Read in the code.", fix: "Test it.", locations: [AT_FACTOR] }], summary: [{ criterion: "tests", summary: "No test." }] };
+    const result = { ...fakeResult(readFileSync(r!.prompt, "utf8"), ["tests"]), findings: [{ criterion: "tests", harm: "breaks", reach: "normal", title: "Untested factor", label: "bug", when: "A user runs it.", result: "No test.", observation: "", cost: "", proof: "Read in the code.", fix: "Test it.", locations: [AT_FACTOR] }], summary: [{ criterion: "tests", summary: "No test." }] };
     evals.submit(e.id, r!.agent, JSON.stringify(result));
     expect(evals.remarks(before).map((x) => [x.number, x.criterion])).toEqual([
       [1, "bugs"],

@@ -6,6 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
+import { labelPrefix, remarkParts } from "../core/finding-text.ts";
 import { ACCEPTED_UNPROVED, checkScore, markText, DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
@@ -376,7 +377,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
   const groups = sortRemarks(shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
-    (r) => `| [${r.number}](${link(r.number)}) | ${markText(r.criterion, r.score)} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+    (r) => `| [${r.number}](${link(r.number)}) | ${markText(r.criterion, r.score)} | ${cell(criterionName(e, r.criterion))} | ${labelPrefix(r)}${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Mark | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
@@ -446,8 +447,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;
     if (said) return out(`        ${said}\n`);
-    if (!r.item && r.detail) out(`        ${r.detail}\n`);
-    if (r.howYouKnow) out(`        How we know: ${r.howYouKnow}\n`);
+    if (!r.item) for (const [name, text] of remarkParts(r)) out(`        ${name}: ${text}\n`);
+    if (r.proof) out(`        How we know: ${r.proof}\n`);
     if (r.fix) out(`        → ${r.fix}\n`);
   };
   const verify = verifyStatus(e);
