@@ -196,6 +196,7 @@ code { font-family: var(--font-mono); font-size: 0.9583rem; padding: 0 0.3333rem
 .mrun { display: flex; flex-direction: column; gap: 0.25rem; }
 .mchoice { font-size: 0.9583rem; }
 .mnotes { display: flex; flex-direction: column; gap: 0.4167rem; border-top: 1px dashed var(--border); padding-top: 0.5rem; }
+.rt .tag.lbl { margin-right: .5em; }
 .tag.lbl { text-transform: none; letter-spacing: 0; font-family: var(--font-mono); font-weight: 500; background: transparent; color: var(--foreground); }
 .tag.ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 .tag.bad { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }

@@ -88,8 +88,8 @@ describe("the Review tab", () => {
     const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, locations: [], title: "No test", result: "Untested.", fix: "Test it." }]);
     const html = review(e);
     expect(html).toContain('<span class="n r">3</span>to fix');
-    // Each row shows its label beside its criterion.
-    expect(html).toContain('<span class="tag lbl">bug</span><span class="chip">');
+    // Each row shows its label before its title, so the criteria line up.
+    expect(html).toContain('<span class="chip">bugs</span><span class="rt"><span class="tag lbl">bug</span>Bad</span>');
     expect(html).toContain('<span class="n m">1</span>minor');
     expect(html).toContain("<h2>To fix</h2><span class=\"mut\">blocking by their criterion&#39;s rule: bugs: breaks or misleads, any reach</span>");
     expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "4 No test", "2 Meh", "3 Nit"]);
@@ -754,5 +754,11 @@ describe("remarkMarkdown", () => {
     const at = (side: "head" | "base", lineEnd: number) => ({ path: "src/a.ts", lineStart: 3, lineEnd, side, role: "problem" as const, note: "", commit: "c", lines: [] });
     const md = remarkMarkdown({ label: "bug", title: "T", when: "W.", result: "R.", observation: "", cost: "", problem: "", fix: "", proof: "", locations: [at("head", 5), at("base", 3)] });
     expect(md).toContain("- **Where:** `src/a.ts:3-5`, `src/a.ts:3` before the change\n");
+  });
+  it("shows a reviewer's markup as typed outside its code spans, and mentions no one", () => {
+    const md = remarkMarkdown({ label: "bug", title: "A *star* in `a*b`", when: "A `<details>` tag and <details> for @nestjs/core in #12.", result: "R.", observation: "", cost: "", problem: "", fix: "", proof: "Line one <b>\nline_two", locations: [] });
+    expect(md).toContain("**A \\*star\\* in `a*b`**");
+    expect(md).toContain("- **When:** A `<details>` tag and \\<details\\> for @\u2060nestjs/core in #\u206012.");
+    expect(md).toContain("<details><summary>How we know</summary>\n\nLine one \\<b\\>\nline\\_two\n</details>");
   });
 });

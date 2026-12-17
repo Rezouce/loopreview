@@ -22,7 +22,7 @@ export function agentsLine(e: Evaluation): string {
 
 /** A remark: a row that links to its own page, with its number, score, criterion, title and state. */
 export function remarkRow(r: Remark): string {
-  return `<a class="row2" style="${scoreVar(r.score, remarkGood(r))}" href="${remarkHref(r.number)}"><span class="pn mono">${r.number}</span>${remarkBadge(r, "s")}${labelTag(r)}<span class="chip">${esc(critName(r.criterion))}</span><span class="rt">${esc(r.title)}</span>${statusTag(r)}<span class="go" aria-hidden="true">›</span></a>`;
+  return `<a class="row2" style="${scoreVar(r.score, remarkGood(r))}" href="${remarkHref(r.number)}"><span class="pn mono">${r.number}</span>${remarkBadge(r, "s")}<span class="chip">${esc(critName(r.criterion))}</span><span class="rt">${labelTag(r)}${esc(r.title)}</span>${statusTag(r)}<span class="go" aria-hidden="true">›</span></a>`;
 }
 
 const listCard = (title: string, hint: string, list: Remark[], empty = "") =>
