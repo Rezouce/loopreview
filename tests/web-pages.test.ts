@@ -92,7 +92,7 @@ describe("the Review tab", () => {
     expect(html).toContain('<span class="chip">bugs</span><span class="rt"><span class="tag lbl">bug</span>Bad</span>');
     expect(html).toContain('<span class="n m">1</span>minor');
     expect(html).toContain("<h2>To fix</h2><span class=\"mut\">blocking by their criterion&#39;s rule: bugs: breaks or misleads, any reach</span>");
-    expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "4 No test", "2 Meh", "3 Nit"]);
+    expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">(?:<span class="tag lbl">[^<]*<\/span>)?([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "4 No test", "2 Meh", "3 Nit"]);
     expect(html).not.toContain("#finding/");
     expect(html).not.toContain("#code");
   });
