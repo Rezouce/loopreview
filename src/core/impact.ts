@@ -240,10 +240,13 @@ function readAxis(raw: unknown, src: CodeSource, at: string, problems: string[])
     if (!scenario || scenario === reason) problems.push(`${at}.scenario: high needs a distinct failure scenario with a trigger and consequence`);
   } else if (raw.scenario !== undefined) problems.push(`${at}.scenario: only a high level takes a scenario`);
   const why = scenario ? `${reason} ${scenario}` : reason;
-  if (!reason) problems.push(`${at}.why is missing: say why the level holds`);
-  else {
-    const unclear = unplain(why, WHY_MAX);
-    if (unclear) problems.push(`${at}.why ${unclear}`);
+  const reasonIssue = reason ? unplain(reason, WHY_MAX) : "is missing: say why the level holds";
+  const scenarioIssue = scenario && unplain(scenario, WHY_MAX);
+  if (reasonIssue) problems.push(`${at}.why ${reasonIssue}`);
+  if (scenarioIssue) problems.push(`${at}.scenario ${scenarioIssue}`);
+  if (scenario && !reasonIssue && !scenarioIssue) {
+    const combinedIssue = unplain(why, WHY_MAX);
+    if (combinedIssue) problems.push(`The text of ${at}.why and scenario together ${combinedIssue}`);
   }
   const code = readCode(raw.code, src, at, problems);
   return level && why ? { level, why, code } : null;

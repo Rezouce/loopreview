@@ -210,7 +210,16 @@ describe("lr impact --submit on a split", () => {
     parser.blast_radius = axis("low", "Only src/parser.ts changes.", [at("src/parser.ts", 1, 9)]);
     parser.complexity = axis("low", `${"word ".repeat(31)}end.`, [at("src/missing.ts", 1, 1), { path: "src/parser.ts" }]);
     parser.damage = axis("low", `${"Short one. ".repeat(30)}`, [...Array.from({ length: 6 }, () => at("src/parser.ts", 1, 1)).map((x, i) => (i ? x : { ...x, note: "n".repeat(241) }))]);
+    const rest = ratings.rated[1]!;
+    rest.blast_radius.scenario = "A bad date in src/shared.ts breaks imports.";
+    rest.complexity = axis("high", "The order affects both changes.", [at("src/shared.ts", 1, 5)], `${"word ".repeat(31)}end.`);
+    rest.damage.scenario = "Short one. ".repeat(26);
     const refused = await lr("impact", "--submit", writeRatings(ratings));
+    expect(refused.err).toContain("split/rest.blast_radius.scenario names a file");
+    expect(refused.err).not.toContain("split/rest.blast_radius.why names a file");
+    expect(refused.err).toContain("split/rest.complexity.scenario has a sentence of more than 30 words");
+    expect(refused.err).toContain("split/rest.damage.why and scenario together is longer than 300 characters");
+    expect(refused.err).not.toContain("split/rest.damage.why is longer");
     expect(refused.err).toContain("split/parser.blast_radius.why names a file");
     expect(refused.err).toContain("split/parser.blast_radius.code[0]: lines 1-9 of \"src/parser.ts\" fall outside the file");
     expect(refused.err).toContain("split/parser.complexity.why has a sentence of more than 30 words");
