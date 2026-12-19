@@ -239,17 +239,21 @@ _Avoid_: slice, sub-PR
 
 **Rating** (the **impact**):
 How much care a change needs, as an agent rates it with `lr impact`: the branch as a whole,
-after each analysis, or each chunk's pull request, after a split into more than one. Three axes
-that do not depend on each other, each low, medium or high, with why and the code it is based on:
-- **Blast radius**: how far a fault can reach, from the code the change adds to code everyone
-  depends on.
-- **Behavioral complexity**: how hard the change is to get right, from its cases, states and
-  ordering, not from the number of lines it changes.
-- **Potential damage**: how bad a fault is where it lands: its criticality, its consequence and
-  how one recovers from it.
-The Analysis tab and `lr show --pr` show the branch's rating, said to be of an older head once
-the branch moved; the Split tab and each chunk's pull request description show the chunks'. A
-split made again has none until an agent rates it.
+after each analysis, or each chunk's pull request, after a split into more than one. One check
+to make first and three independent levels. Judge failures against what the project supports
+at the base. Each high needs a credible failure scenario specific to the changed behaviour,
+backed by code. A scenario that requires inventing another edit does not qualify.
+- **Blast radius**: local or repeated cosmetic flaw (low), one impaired feature across its
+  callers (medium), or the same fault preventing several independent tasks (high).
+- **Behavioral complexity**: direct (low), several cases that can be checked separately (medium),
+  or interacting rules that can fail in combination (high).
+- **Potential damage**: a small inconvenience (low), a blocked or incorrect operation that a
+  fix restores (medium), or serious harm such as a security breach, a critical outage or loss
+  of valuable data that is costly or impossible to recover (high).
+
+The Analysis tab marks a rating of an older head. `lr show --pr` omits it. The Split tab and
+each chunk's pull request description show the chunks' ratings. A split made again has none
+until an agent rates it.
 _Avoid_: score (a reviewer's 0 to 10), risk
 
 **Page**:

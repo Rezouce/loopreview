@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, ratingLine, type Change, type Split, type SplitChunk } from "./chunks.ts";
+import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, ratingLine, type Change, type Rating, type Split, type SplitChunk } from "./chunks.ts";
 import { hunkCoordinates, pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
@@ -405,7 +405,12 @@ export function saveSplit(common: string, split: Split): void {
   writeJson(join(splitsDir(common), `${split.headSha}.json`), split);
 }
 
-const readSplitFile = (file: string) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Split) : null);
+function readSplitFile(file: string): Split | null {
+  if (!existsSync(file)) return null;
+  const split = JSON.parse(readFileSync(file, "utf8")) as Split;
+  for (const chunk of split.chunks) if (!chunk.rating?.focus) chunk.rating = null;
+  return split;
+}
 
 export const loadSplit = (common: string, headSha: string) => readSplitFile(join(splitsDir(common), `${headSha}.json`));
 
@@ -452,6 +457,12 @@ export const escapeMarkdown = (text: string) =>
     .replace(/(?<=[@#])/g, WORD_JOINER)
     .replace(/\b(www)\./gi, "$1\\.");
 
+/** The check and the independent reasons a reviewer sees in a pull request description. */
+export function ratingMarkdown(r: Rating): string {
+  const axes = AXES.map((a) => `- ${AXIS_NAMES[a]}, ${r[a].level}: ${escapeMarkdown(r[a].why)}`);
+  return `**Check first** ${escapeMarkdown(r.focus)}\n\n${axes.join("\n")}`;
+}
+
 const codeSpan = (text: string) => {
   const fence = fenceFor(text, 1);
   return fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``;
@@ -474,7 +485,7 @@ export function splitMarkdown(split: Split, currentBranch?: string): string {
     return `${"  ".repeat(depth)}- ${name} (${codeSpan(c.branch)} → ${codeSpan(c.pullRequestBase)}, +${c.added} −${c.removed}${shared}${rated})${mark}`;
   });
   const rating = split.chunks.find((c) => c.branch === currentBranch)?.rating;
-  const why = rating ? `\n**This pull request's ratings:**\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${rating[a].level}: ${escapeMarkdown(rating[a].why)}`).join("\n")}\n` : "";
+  const why = rating ? `\n**This pull request's ratings:**\n\n${ratingMarkdown(rating)}\n` : "";
   return (
     `### Split\n\n` +
     `${codeSpan(split.sourceBranch)} is split into ${split.chunks.length} pull requests, each reviewable on its own.` +

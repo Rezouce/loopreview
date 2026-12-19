@@ -19,10 +19,13 @@ and what it touched. When an agent writes it, each of these becomes a question:
 | What could it break?         | **Impact**: rate it to set how much attention the review needs.                   | `lr impact`                  |
 | How do we evaluate the code? | **Evaluation**: make sure the code is well designed before it is shared.          | your tools, `lr review`      |
 
-**Impact** has three axes, each low, medium or high: **blast radius** (how far can a fault
-reach?), **behavioral complexity** (how hard is the change to get right? not the number of lines)
-and **potential damage** (how bad is it where it lands: criticality, consequence, recovery). All
-low, a quick read is enough; the more are high, the closer the review must be.
+**Impact** gives you one thing to check first. It rates **blast radius** (how far a fault can
+reach), **behavioral complexity** (how hard the change is to get right) and **potential damage**
+(how bad a fault would be and how you recover). Each is low, medium or high. High needs a concrete
+failure scenario that the change makes plausible, backed by code. The agent uses the project's
+rules at the base. For example, dropping an old format is expected when the project explicitly
+allows it. Open a row on the Analysis tab to read the cited lines. On the Split tab, expand a pull
+request's levels to see the same detail.
 
 **Evaluation** is of two kinds. *Deterministic*: your project's linter, static analyzer,
 architectural boundaries and tools of your own (no comments wanted? a tool that rejects them).

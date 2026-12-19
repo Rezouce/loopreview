@@ -1,4 +1,5 @@
 // No Node here: the page's script reads a split too.
+import type { Extract } from "./model.ts";
 
 /** A hunk of the branch's diff, or a whole file when git cannot cut it. */
 export interface Change {
@@ -37,26 +38,16 @@ export const AXIS_NAMES: Record<Axis, string> = { blast_radius: "Blast radius", 
 export const LEVELS = ["low", "medium", "high"] as const;
 export type Level = (typeof LEVELS)[number];
 
-/** Lines of a file at the rated change's commit (head) or at the one it starts from (base), that a rating is based on. */
-export interface RatedCode {
-  path: string;
-  lineStart: number;
-  lineEnd: number;
-  side: "head" | "base";
-  commit: string;
-  note: string;
-}
-
 export interface AxisRating {
   level: Level;
   /** Why this level, in a sentence or two. */
   why: string;
   /** The code it is based on: one place at least. */
-  code: RatedCode[];
+  code: Extract[];
 }
 
 /** How much care a change needs: a level on each axis, with why and the code it is based on. */
-export type Rating = Record<Axis, AxisRating>;
+export type Rating = { focus: string } & Record<Axis, AxisRating>;
 
 /** A branch's change as an agent rated it with lr impact, at the commits it read. */
 export interface BranchImpact {
