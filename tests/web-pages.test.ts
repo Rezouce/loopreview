@@ -53,6 +53,14 @@ const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark
   return { ...r, history: [step("a1", "raised", "new", r.result), ...history] };
 };
 
+function sampleImpact() {
+  const axis = (level: "low" | "medium" | "high", why: string) => ({
+    level, why,
+    code: [{ path: "a.ts", lineStart: 1, lineEnd: 2, side: "head" as const, commit: "c", note: "Where <it> runs.", role: "context" as const, lines: [{ n: 1, o: null, t: "+" as const, text: "<code>" }] }],
+  });
+  return { focus: "Check <input> in the report.", blast_radius: axis("high", "Every screen reads it."), complexity: axis("medium", "Two cases."), damage: axis("low", "Undone by a revert.") };
+}
+
 describe("the Review tab", () => {
   const review = (e: Evaluation) => reviewHTML(e, deriveRemarks(e, passEvents(e)));
 
@@ -207,13 +215,16 @@ describe("the Analysis tab", () => {
   };
 
   it("shows the branch's impact under the intent, said when it was rated on an older head, and that it is not rated yet", () => {
-    const axis = (level: "low" | "medium" | "high", why: string) => ({ level, why, code: [{ path: "a.ts", lineStart: 1, lineEnd: 2, side: "head" as const, commit: "c", note: "Where it runs." }] });
-    const rating = { blast_radius: axis("high", "Every screen reads it."), complexity: axis("medium", "Two cases."), damage: axis("low", "Undone by a revert.") };
+    const rating = sampleImpact();
     const impact = { baseSha: "b".repeat(40), headSha: "h".repeat(40), ratedAt: "", rating };
     const now = analysisHTML(page(null, { headSha: "h".repeat(40), impact }), new Map());
     expect(now).toMatch(/<div class="sect">Intent<\/div>.*<div class="sect">Impact<\/div>.*<div class="sect">Acceptance criteria<\/div>/s);
-    expect(now).toContain('<span class="tag bad" title="Every screen reads it.">Blast radius · high</span>');
-    expect(now).toContain("<b>Potential damage: low.</b> Undone by a revert.");
+    expect(now).toContain("Check first</b>Check &lt;input&gt; in the report.");
+    expect(now.match(/<details class="impact-axis">/g)).toHaveLength(3);
+    expect(now).toMatch(/<summary><b>Blast radius<\/b>.*?impact-level high.*?Every screen reads it\.<\/span><\/summary>/);
+    expect(now).toContain('class="impact-level low"><span aria-hidden="true"><i class="filled"></i><i></i><i></i></span>low');
+    expect(now).toContain('class="impact-why">Undone by a revert.</span>');
+    expect(now).toContain('<span class="tx">&lt;code&gt;</span>');
     expect(now).not.toContain("an older head");
     expect(analysisHTML(page(null, { headSha: "n".repeat(40), impact }), new Map())).toContain(`rated at ${"h".repeat(10)}, an older head</span>`);
     // The branch moved past the evaluation's head: the page knows where it is now.
@@ -503,14 +514,15 @@ describe("the Split tab", () => {
   });
 
   it("shows each chunk's three ratings at a glance, then why each holds and its code; a chunk not rated says so", () => {
-    const axis = (level: "low" | "medium" | "high", why: string) => ({ level, why, code: [{ path: "a.ts", lineStart: 1, lineEnd: 2, side: "head" as const, commit: "c", note: "Where <it> runs." }] });
-    const rating = { blast_radius: axis("high", "Every screen reads it."), complexity: axis("medium", "Two cases."), damage: axis("low", "Undone by a revert."), ratedAt: "" };
+    const rating = sampleImpact();
     const rated: Split = { ...split, chunks: [{ ...split.chunks[0]!, rating: { ...rating, damage: { ...rating.damage, code: [{ ...rating.damage.code[0]!, side: "base", lineEnd: 1 }] } } }, ...split.chunks.slice(1)] };
     const html = splitHTML(page(rated));
     const card = cardOf(html, "Title of split/one");
-    expect(card).toContain('<span class="tag bad" title="Every screen reads it.">Blast radius · high</span> <span class="tag warn" title="Two cases.">Behavioral complexity · medium</span> <span class="tag good" title="Undone by a revert.">Potential damage · low</span>');
-    expect(card).toContain("<b>Blast radius: high.</b> Every screen reads it.");
-    expect(card).toContain('<span class="mono">a.ts:1-2</span> Where &lt;it&gt; runs.');
+    expect(card).toMatch(/<details class="chunk-rating"><summary>.*?Blast radius .*?impact-level high.*?Behavioral complexity .*?impact-level medium.*?Potential damage .*?impact-level low.*?<\/summary>/);
+    expect(card).toContain("Check first</b>Check &lt;input&gt; in the report.");
+    expect(card).toContain("Every screen reads it.</span></summary>");
+    expect(card).toContain('<span class="mono">a.ts:1-2</span>');
+    expect(card).toContain("Where &lt;it&gt; runs.");
     expect(card).toContain('<span class="mono">a.ts:1 before the change</span>');
     expect(cardOf(html, "Title of split/two")).toContain("Not rated yet: lr impact gets an agent to rate it.");
     const alone: Split = { ...split, chunks: [split.chunks[0]!] };

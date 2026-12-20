@@ -24,9 +24,13 @@ loops it asks for, with its stop condition.
   low, medium or high, with why and the code it is based on: **blast radius** (how far a fault
   can reach), **behavioral complexity** (how hard the change is to get right, not how many lines
   it changes) and **potential damage** (how bad a fault is where it lands: criticality,
-  consequence, recovery). It rates the branch as a whole, or each pull request of its split. Run
-  it after each analyze and after each split into more than one pull request, and whenever the
-  user asks.
+  consequence, recovery). Give one check to make first for the branch or each pull request.
+  Judge changed behaviour against what the project supports at the base. A permitted format break
+  alone does not raise a level. Each high needs a failure scenario specific to the change, backed
+  by code. Discard scenarios that require inventing another edit. For high reach, identify the
+  independent tasks impaired. For data loss, explain the cost of recovery.
+  Run it after each analyze and after each split into more than one pull request, and whenever
+  the user asks.
 - **split** (`lr split`): cuts a branch into pull requests, each mergeable on its own.
 
 A branch has one evaluation per target branch, kept as long as the branch lives: its analysis,

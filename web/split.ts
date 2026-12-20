@@ -1,5 +1,5 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import { ratingHTML } from "./impact.ts";
+import { chunkRatingHTML } from "./impact.ts";
 import { isOpen, VERIFY, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
@@ -90,7 +90,7 @@ function chunkCard(view: ChunkView): string {
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap"><b>${esc(c.title)}</b>${chunkRemarks(view)}<span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
-    ${ratingHTML(c.rating, view.alone ? "Its one pull request holds the whole branch: the Analysis tab shows its impact." : "Not rated yet: lr impact gets an agent to rate it.")}${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
+    ${chunkRatingHTML(c.rating, view.alone ? "Its one pull request holds the whole branch: the Analysis tab shows its impact." : "Not rated yet: lr impact gets an agent to rate it.")}${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {

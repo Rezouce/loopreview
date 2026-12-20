@@ -199,14 +199,15 @@ export class Evals {
     const analysis = n === undefined ? null : this.analysisOf(id, n);
     if (!commits || !analysis) return null;
     const { format: _, claim: __, ...rest } = branch;
-    const impact = numbered(this.impactsDir(id)).at(-1);
+    const lastImpact = numbered(this.impactsDir(id)).at(-1);
+    const impact = lastImpact === undefined ? null : readJson<BranchImpact>(join(this.impactsDir(id), `${lastImpact}.json`));
     return {
       ...rest,
       ...commits,
       ...analysis,
       analysis: n!,
       agents: this.passes(id),
-      impact: impact === undefined ? null : readJson<BranchImpact>(join(this.impactsDir(id), `${impact}.json`)),
+      impact: impact?.rating.focus ? impact : null,
     };
   }
 

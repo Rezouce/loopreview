@@ -13,8 +13,8 @@ import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { ruleText, verifyRuns, proofOf, contextNotes, itemOk, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
-import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
-import { chunksDepthFirst, createChunks, escapeMarkdown, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
+import { parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
+import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, ratingMarkdown, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
@@ -416,8 +416,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string,
  */
 function impactSection(e: Evaluation, tip: string): string {
   if (!e.impact || !ratesTip(e.impact, tip)) return "";
-  const r = e.impact.rating;
-  return `### Impact\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${r[a].level}: ${escapeMarkdown(r[a].why)}`).join("\n")}`;
+  return `### Impact\n\n${ratingMarkdown(e.impact.rating)}`;
 }
 
 /** The branch's impact in one line, as lr show prints it: its levels, or why there are none for the commit the branch is at (`tip`). */
@@ -436,6 +435,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   out(`Impact: ${impactLine(e, tip)}\n`);
+  if (e.impact && ratesTip(e.impact, tip)) out(`Check first: ${oneLine(e.impact.rating.focus)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
     out(`${markText(r.criterion, r.score, (n) => `${bar(n)}/10`).padStart(isCheck(r) ? 6 : 0)}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);

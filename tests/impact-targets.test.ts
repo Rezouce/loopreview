@@ -18,7 +18,7 @@ function ratingsFor(prompt: string): string {
       evaluation,
       base,
       head,
-      rated: [{ name, commit: head, blast_radius: axis("low", "Nothing calls it yet."), complexity: axis("low", "One line."), damage: axis("high", "Any input runs as code.") }],
+      rated: [{ name, commit: head, focus: "Check that input stays plain text.", blast_radius: axis("low", "Nothing calls it yet."), complexity: axis("low", "One line."), damage: { ...axis("high", "Any input runs as code."), scenario: "Opening an untrusted file could run a command." } }],
     }),
   );
   return file;

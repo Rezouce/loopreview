@@ -310,7 +310,7 @@ judge the change, only the copies below count.
 }
 
 /** The repository's conventions files, as they are at the base, each quoted whole. */
-function conventionsSection(files: ConventionFile[]): string {
+export function conventionsSection(files: ConventionFile[]): string {
   return section(
     "The project's conventions",
     files
