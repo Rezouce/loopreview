@@ -136,11 +136,12 @@ describe("the Review tab", () => {
     const html = review(e);
     expect(html).toContain('<span class="n r">1</span>to fix');
     expect(html).toMatch(/<h2>Verify<\/h2>.*coverage:intent/s);
-    // A closed verify remark is listed among the closed ones, not in verify's card.
+    // A closed verify remark is in no card: the Analysis tab shows where its item stands.
     const closed = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Covered now", locations: [], harm: null, reach: null, state: "verified" });
     const shown = reviewHTML(e, [closed]);
     expect(shown).not.toContain("<h2>Verify</h2>");
-    expect(shown).toMatch(/<h2>Closed<\/h2>.*Covered now/s);
+    expect(shown).not.toContain("Covered now");
+    expect(shown).not.toContain("closed");
   });
 
   it("puts no dot on the Review tab for verify's remarks alone", () => {
