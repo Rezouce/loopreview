@@ -216,7 +216,10 @@ export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action ==
 export const GROUP_ORDER = ["toSettle", "toFix", "verify", "minor", "toVerify", "closed"] as const;
 export type RemarkGroup = (typeof GROUP_ORDER)[number];
 
-/** The remarks as the Review tab and lr show group them, each group named by who acts next on it. */
+/**
+ * The remarks as the Review tab and lr show group them, each group named by who acts next on it.
+ * A closed verify remark is in no group: the Analysis tab shows where its item stands.
+ */
 export function sortRemarks(list: Remark[]): Record<RemarkGroup, Remark[]> {
   const byScore = (a: Remark, b: Remark) => a.score - b.score || a.number - b.number;
   const forOwner = list.filter((r) => waitingFor(r) === "owner");
@@ -227,6 +230,6 @@ export function sortRemarks(list: Remark[]): Record<RemarkGroup, Remark[]> {
     minor: code.filter((r) => !r.blocking).sort(byScore),
     toVerify: list.filter((r) => waitingFor(r) === "reviewer").sort(byScore),
     toSettle: list.filter((r) => waitingFor(r) === "user").sort(byScore),
-    closed: list.filter((r) => !isOpen(r)).sort((a, b) => a.number - b.number),
+    closed: list.filter((r) => !isOpen(r) && r.criterion !== VERIFY).sort((a, b) => a.number - b.number),
   };
 }
