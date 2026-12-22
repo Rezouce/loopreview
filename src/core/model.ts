@@ -150,7 +150,8 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     name: "Design",
     blocks: FOR_MAINTAINERS,
     question: "Is this the simplest design that fits how the project is built?",
-    guide: `Judge how the change is built: where it puts things, what depends on what, and whether less would do.
+    guide: `Judge whether the change needs all it adds, then how it is built: where it puts things, what depends on what, and whether less would do.
+- Before judging how it is built, ask whether it is needed. For each large part, name the case it handles, and follow the code to see whether that case can happen or is already refused upstream. A part whose case cannot happen, or whose cost is out of proportion with how often the case happens and what it does, is a finding: name the smaller answer (a check at the entry, or nothing), even when the request asks for the larger one. It is no finding when a decision of the manifest says why the smaller answer is not enough, and the reason holds.
 - Learn how the project is organised before judging: its folders, the modules around the change, its design docs and decision records, the manifest's diagrams.
 - The simplest design that does the job wins. Each moving part the change adds (a module, a layer, an abstraction, an option, a dependency) is needed now: no interface with a single implementation, no wrapper that only forwards, no setting for a single value. Could fewer parts or fewer lines reach the same result, or something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job. Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not. A new dependency must earn its place.
@@ -167,6 +168,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
 - Text that a program or an agent carries out (a prompt, a skill, a guide, a configuration) is code: follow what it makes its reader do where it runs, and look for where that goes wrong. Follow it into the code of the tool it drives, even outside the diff: the commands it has its reader run, and what they do with what it hands them.
+- Where the change accepts a value that is missing or invalid (a warning, a default, an empty field), follow what it stored to its last use, in later commands, jobs and exports, outside the diff too. When a later step requires that value, say which step fails and everything that fails with it. Compare with the other ways in (a form, an API, an import): what they refuse, this one must refuse or repair.
 - Check conditions and boundaries (off-by-one, inclusive/exclusive), async ordering and races, types and units.
 - Follow each error path: when a call fails, the code reports it, frees what it opened, leaves no half-written state, and exits with the right code.
 - For each rule the change adds (a refusal, a check, a limit, "only X may do Y"), look for a way around it: another path to the same result, an input or an item the check does not look at, a command that skips it. Try it, as for any bug.
@@ -190,7 +192,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
-    blocks: AT_ANY_REACH,
+    blocks: FOR_MAINTAINERS,
     question: "Would a test fail if someone broke this change, with no test it does not need?",
     guide: `Judge the tests, not the code: would they catch this change breaking, and does each one earn its place? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
 - List what the change makes the code do: each behaviour, option, default, output and error message, and each state it handles (a second run, what an earlier command left behind, a failure half-way). Find the tests of each by reading: search the test files for the functions, commands and messages it touches. A behaviour no test reaches is a finding without a mutation.
@@ -223,6 +225,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Estimate the sizes it meets in real use, from the intent's context, the project's fixtures or its docs. When nothing says, assume ten times the test data.
 - Look for work that grows faster than the input: a loop inside a loop, a query or a file read per item, a whole file or table loaded to use part of it, a cache that never empties.
 - Look at what runs at startup or on each request, and at memory, disk and network use, not only time.
+- Before asking to load data faster, ask whether what shows it needs it: when nothing uses a part of it, the fix is to stop loading that part, not to join it or cache it.
 - When you suspect a slowdown, measure it: time the base commit (git checkout --detach with the commit id your instructions give for the base) and the head on the same input in your checkout, installing again when the dependencies differ and building each before you time it. Say what you ran and the numbers.
 - A slowdown measured at a realistic size slows normal users: say the numbers on base and head. Work that grows until it fails (memory, disk, a timeout) breaks. A slowdown you only suspect is rare.`,
   },
@@ -235,6 +238,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, and in dark mode when the project has one.
 - Whatever it shows (a screen, an email, a command's output, a message), try it with empty, long, repeated and failing data. Repeated data is one value shared by several items (the same invalid reference in several transactions): what holds for all of them is said once, not again in each item. A value that belongs to each item, such as a status column, may repeat.
 - Each label, message and output says what happened and what to do next, in the user's words, not the code's. An error message names the problem and the way out.
+- Name who uses it and what they come to find out, from the request and the manifest's assumptions. For each label and status, say what that person would understand and do next. A status that names a technical step, or hides something they must act on (some items were refused), misleads them.
 - Accessibility: every control is reachable and labelled, focus is visible, contrast meets WCAG AA, images have a text alternative, nothing relies on colour alone.
 - The change behaves like the rest of the interface: same words, same patterns, same place for the same action.
 - A user blocked in a normal flow (a control out of reach, a step that fails) is broken; a user lost or led to a wrong step (no next step, a reason shown only on hover, a false message) is misled. Say who and where. Keyboard, touch and screen-reader users are normal users. Wording polish, a plural: polish. A message only a malformed agent output can trigger: rare. A refusal because another user acted first, in an app made for several, is normal.`,
