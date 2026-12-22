@@ -97,8 +97,8 @@ function nextStep(r: Remark): string | null {
 export interface RemarkPageContext {
   project: string;
   evaluation: Evaluation;
-  /** How many remarks the evaluation has: the last one has no Next. Only its page changes when one is raised. */
-  count: number;
+  /** The numbers of the evaluation's remarks, in the order Previous and Next follow. */
+  order: number[];
   css: string;
   icon: string;
 }
@@ -107,8 +107,9 @@ export interface RemarkPageContext {
 export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   const e = ctx.evaluation;
   const criterion = e.criteria.find((c) => c.id === r.criterion)?.name ?? r.criterion;
-  const link = (n: number, label: string) => (n >= 1 && n <= ctx.count ? `<a class="btn sm" href="${n}.html">${label}</a>` : `<span class="btn sm" aria-disabled="true">${label}</span>`);
-  const nav = `<nav class="pnav hrow" aria-label="Remarks">${link(r.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(r.number + 1, "Next →")}</nav>`;
+  const position = ctx.order.indexOf(r.number);
+  const link = (n: number | undefined, label: string) => (n !== undefined ? `<a class="btn sm" href="${n}.html">${label}</a>` : `<span class="btn sm" aria-disabled="true">${label}</span>`);
+  const nav = `<nav class="pnav hrow" aria-label="Remarks">${link(ctx.order[position - 1], "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(ctx.order[position + 1], "Next →")}</nav>`;
   const next = nextStep(r);
   const raised = r.history[0];
   const where = r.criterion === VERIFY
