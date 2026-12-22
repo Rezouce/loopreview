@@ -234,7 +234,6 @@ export function sortRemarks(list: Remark[]): Record<RemarkGroup, Remark[]> {
   };
 }
 
-/** The remarks of every group, one group after the other. */
 export function listedRemarks(list: Remark[]): Remark[] {
   const groups = sortRemarks(list);
   return GROUP_ORDER.flatMap((g) => groups[g]);

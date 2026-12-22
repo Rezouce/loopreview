@@ -733,7 +733,7 @@ describe("the Split tab", () => {
 });
 
 describe("a remark's page", () => {
-  it("links to its neighbours in the Review tab's order, the most severe first, then the closed verify remarks", () => {
+  it("links to its neighbours in the Review tab's order, group by group and the most severe first, then the closed verify remarks", () => {
     const list = [
       remark({ number: 1, score: 3, blocking: false }),
       remark({ number: 2, score: 1 }),
@@ -741,12 +741,15 @@ describe("a remark's page", () => {
       remark({ number: 4, score: 4 }),
       remark({ number: 5, criterion: "verify", item: "coverage:intent", score: 0, state: "verified" }),
       remark({ number: 6, score: 2, state: "verified" }),
+      remark({ number: 7, score: 2, state: "fixed" }),
+      remark({ number: 8, score: 6, state: "dispute_refused" }),
+      remark({ number: 9, criterion: "verify", item: "coverage:intent", score: 0 }),
     ];
     const remarkNumbersInOrder = readingOrder(list);
-    expect(remarkNumbersInOrder).toEqual([2, 4, 1, 3, 6, 5]);
+    expect(remarkNumbersInOrder).toEqual([8, 2, 4, 9, 1, 7, 3, 6, 5]);
     const page = (n: number) => remarkPageHTML(list[n - 1]!, { project: "p", evaluation: evaluation([]), remarkNumbersInOrder, css: "", icon: "" });
-    expect(page(4)).toMatch(/href="2\.html">← Previous.*href="1\.html">Next →/s);
-    expect(page(2)).toContain('<span class="btn sm" aria-disabled="true">← Previous</span>');
+    expect(page(4)).toMatch(/href="2\.html">← Previous.*href="9\.html">Next →/s);
+    expect(page(8)).toContain('<span class="btn sm" aria-disabled="true">← Previous</span>');
     expect(page(5)).toContain('<span class="btn sm" aria-disabled="true">Next →</span>');
   });
   it("shows in its history the code of each step: where the owner fixed it, and where its reviewer says it still is", () => {
