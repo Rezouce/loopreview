@@ -391,7 +391,7 @@ function verifyAcceptedSection(remarks: Remark[]): string {
   );
 }
 
-const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can show: what you ran and saw, or the code that shows it. Prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
+const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can show: what you ran and saw, or the code that shows it. Prove a suspected bug by running it when you can. Before asking for a guard or a test, show the input or the steps that reach the case it is for: a case nothing can reach is no finding. Report each problem you find, and nothing that is fine.`;
 
 function tasksSection(mine: Remark[]): string {
   if (!mine.length) return section("Your task", HUNT);

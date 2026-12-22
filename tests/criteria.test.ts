@@ -165,13 +165,13 @@ describe("the criteria", () => {
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
   });
 
-  it("block every security finding, what breaks or misleads anyone on bugs, regressions and tests, users elsewhere, and the maintainer too on the code, the design and the docs", () => {
+  it("block every security finding, what breaks or misleads anyone on bugs and regressions, users elsewhere, and the maintainer too on the code, the design, the tests and the docs", () => {
     expect(Object.fromEntries(DEFAULT_CRITERIA.map((c) => [c.id, ruleText(c.blocks)]))).toEqual({
       quality: "breaks or misleads, normal or maintainer reach",
       design: "breaks or misleads, normal or maintainer reach",
       bugs: "breaks or misleads, any reach",
       regressions: "breaks or misleads, any reach",
-      tests: "breaks or misleads, any reach",
+      tests: "breaks or misleads, normal or maintainer reach",
       security: "every finding blocks",
       performance: "breaks or slows, normal reach",
       ux: "breaks or misleads, normal reach",

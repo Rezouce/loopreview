@@ -142,6 +142,11 @@ describe("buildPrompt", () => {
     }
   });
 
+  it("asks for no guard and no test on a case nothing can reach", () => {
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
+    for (const { id } of DEFAULT_CRITERIA) expect(buildPrompt(spec, agent([id]), files)).toContain("a case nothing can reach is no finding.");
+  });
+
   it("gives a reviewer the open remarks it was asked about, each with where it stands and the owner's answer", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
     const remarks = [remark({ number: 1, label: "bug", when: "", result: "The tax is added twice.", observation: "", cost: "", proof: "A total of 10 prints 12.", fix: "Add the tax once." }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
