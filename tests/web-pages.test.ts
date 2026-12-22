@@ -12,7 +12,7 @@ import { remarkMarkdown } from "../src/core/finding-text.ts";
 import type { Agent, AgentResult, Evaluation, Extract, Finding, Remark, RemarkEvent, RemarkState } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { passEvents } from "./helpers.ts";
-import { deriveRemarks } from "../src/core/remarks.ts";
+import { deriveRemarks, readingOrder } from "../src/core/remarks.ts";
 import { remarkBadge, statusTone } from "../src/core/html.ts";
 import { remarkPageHTML } from "../src/core/remark-page.ts";
 
@@ -733,26 +733,45 @@ describe("the Split tab", () => {
 });
 
 describe("a remark's page", () => {
+  it("links to its neighbours in the Review tab's order, group by group and the most severe first, then the closed verify remarks", () => {
+    const list = [
+      remark({ number: 1, score: 3, blocking: false }),
+      remark({ number: 2, score: 1 }),
+      remark({ number: 3, score: 5, state: "verified" }),
+      remark({ number: 4, score: 4 }),
+      remark({ number: 5, criterion: "verify", item: "coverage:intent", score: 0, state: "verified" }),
+      remark({ number: 6, score: 2, state: "verified" }),
+      remark({ number: 7, score: 2, state: "fixed" }),
+      remark({ number: 8, score: 6, state: "dispute_refused" }),
+      remark({ number: 9, criterion: "verify", item: "coverage:intent", score: 0 }),
+    ];
+    const remarkNumbersInOrder = readingOrder(list);
+    expect(remarkNumbersInOrder).toEqual([8, 2, 4, 9, 1, 7, 3, 6, 5]);
+    const page = (n: number) => remarkPageHTML(list[n - 1]!, { project: "p", evaluation: evaluation([]), remarkNumbersInOrder, css: "", icon: "" });
+    expect(page(4)).toMatch(/href="2\.html">← Previous.*href="9\.html">Next →/s);
+    expect(page(8)).toContain('<span class="btn sm" aria-disabled="true">← Previous</span>');
+    expect(page(5)).toContain('<span class="btn sm" aria-disabled="true">Next →</span>');
+  });
   it("shows in its history the code of each step: where the owner fixed it, and where its reviewer says it still is", () => {
     const code = (text: string, n: number): Extract => ({ ...at("a.ts", n), lines: [{ t: " ", o: n, n, text }] });
     const r = remark({ state: "fix_refused" }, [
       step("owner", "answered_fixed", "fixed", "Fixed.", [{ ...code("return x * 3;", 4), role: "change" }]),
       step("a2", "not_fixed", "fix_refused", "Still wrong.", [code("return x * 2;", 9)]),
     ]);
-    const html = remarkPageHTML(r, { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    const html = remarkPageHTML(r, { project: "p", evaluation: evaluation([]), remarkNumbersInOrder: [1], css: "", icon: "" });
     expect(html).toMatch(/the owner says it is fixed.*The fix.*return x \* 3;.*fix refused.*return x \* 2;/s);
   });
   it("shows the parts of the remark's family, then its fix, with how its reviewer knows folded, and its Markdown for a forge comment", () => {
-    const html = remarkPageHTML(remark({ proof: "Run on two items, the total doubles.", fix: "Add it once." }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    const html = remarkPageHTML(remark({ proof: "Run on two items, the total doubles.", fix: "Add it once." }), { project: "p", evaluation: evaluation([]), remarkNumbersInOrder: [1], css: "", icon: "" });
     expect(html).toMatch(/<span class="tag lbl">bug<\/span>.*When.*Two items are in the cart\..*Result.*Its detail\..*Fix.*Add it once\..*<details class="how-known"><summary>How we know<\/summary>.*Run on two items, the total doubles\./s);
     expect(html).toContain('<textarea readonly aria-label="Markdown of remark 1"');
     expect(html).toContain("`bug` **A problem**\n\n- **When:** Two items are in the cart.\n- **Result:** Its detail.\n- **Fix:** Add it once.\n- **Where:** `a.ts:2`\n\n&lt;details&gt;&lt;summary&gt;How we know&lt;/summary&gt;\n\nRun on two items, the total doubles.\n&lt;/details&gt;\n");
   });
   it("shows a structure remark as what the code is and what it costs, and no Markdown for verify's", () => {
     const parts = { label: "duplication" as const, when: "", result: "", observation: "The rate is written twice.", cost: "One copy will be missed." };
-    const html = remarkPageHTML(remark(parts), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    const html = remarkPageHTML(remark(parts), { project: "p", evaluation: evaluation([]), remarkNumbersInOrder: [1], css: "", icon: "" });
     expect(html).toMatch(/Observation.*The rate is written twice\..*Cost.*One copy will be missed\./s);
-    const check = remarkPageHTML(remark({ criterion: "verify", item: "coverage:intent", label: null, when: "", result: "", problem: "Nothing checks a long comment.", locations: [] }), { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    const check = remarkPageHTML(remark({ criterion: "verify", item: "coverage:intent", label: null, when: "", result: "", problem: "Nothing checks a long comment.", locations: [] }), { project: "p", evaluation: evaluation([]), remarkNumbersInOrder: [1], css: "", icon: "" });
     expect(check).toMatch(/Problem.*Nothing checks a long comment\./s);
     expect(check).not.toContain("<textarea");
   });

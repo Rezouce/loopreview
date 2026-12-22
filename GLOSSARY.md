@@ -265,7 +265,7 @@ to it, one static page per remark
 (`findings/<n>.html`): its number, score, label, criterion, title and state, the parts of its
 label's family (verify's: its problem), the fix, how its reviewer knows (folded), its Markdown
 for a GitHub or GitLab comment (folded), its extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
-user's ruling); Previous and Next links, and a link back,
+user's ruling); Previous and Next links, in the order of the Review tab (closed verify remarks last), and a link back,
 all relative with no anchor, so that it opens from a `file:///` link. lr writes a remark's page
 again only when it changed, and never removes one: a remark never goes away.
 _Avoid_: Code tab, lens

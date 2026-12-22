@@ -67,7 +67,7 @@ describe("through lr", () => {
     expect((await lr("settle", "2", "--accept")).code).toBe(1);
   });
 
-  it("writes a page for each remark it links to, closed ones included, with its code and history", async () => {
+  it("writes a page for each remark it links to, closed ones included, with its code and history, the open ones linked before the closed ones", async () => {
     const evals = await refusedDisputes();
     await lr("settle", "1", "--accept");
     const index = readFileSync(evals.pageFile(1), "utf8");
@@ -81,9 +81,8 @@ describe("through lr", () => {
       expect(html).toContain("dispute refused");
     }
     expect(readFileSync(join(evals.dir, "1", "findings", "1.html"), "utf8")).toContain("the user accepts the dispute");
-    // The last remark's page has no Next: the one before links to it.
-    expect(readFileSync(join(evals.dir, "1", "findings", "1.html"), "utf8")).toContain('<a class="btn sm" href="2.html">Next →</a>');
-    expect(readFileSync(join(evals.dir, "1", "findings", "2.html"), "utf8")).toContain('<span class="btn sm" aria-disabled="true">Next →</span>');
+    expect(readFileSync(join(evals.dir, "1", "findings", "2.html"), "utf8")).toContain('<a class="btn sm" href="1.html">Next →</a>');
+    expect(readFileSync(join(evals.dir, "1", "findings", "1.html"), "utf8")).toContain('<span class="btn sm" aria-disabled="true">Next →</span>');
   });
 
   it("reads a pass's locations at the commit it was briefed on, though the branch moved meanwhile", () => {

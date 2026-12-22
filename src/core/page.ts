@@ -16,6 +16,7 @@ import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 import { verifyRuns, latest } from "./scores.ts";
 import { FINDINGS_DIR, remarkHref, remarkPageHTML } from "./remark-page.ts";
+import { readingOrder } from "./remarks.ts";
 import type { Split } from "./chunks.ts";
 import { loadSplit } from "./split.ts";
 
@@ -188,7 +189,7 @@ export const remarkFile = (pageFile: string, n: number) => join(dirname(pageFile
 function writeRemarkPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
   const remarks = data.view.remarks;
   mkdirSync(findingsDir(pageFile), { recursive: true });
-  const ctx = { project: data.project, evaluation: data.view.evaluation, count: remarks.length, ...inlined(assets) };
+  const ctx = { project: data.project, evaluation: data.view.evaluation, remarkNumbersInOrder: readingOrder(remarks), ...inlined(assets) };
   for (const r of remarks) {
     const file = remarkFile(pageFile, r.number);
     const html = remarkPageHTML(r, ctx);

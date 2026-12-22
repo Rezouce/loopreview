@@ -233,3 +233,14 @@ export function sortRemarks(list: Remark[]): Record<RemarkGroup, Remark[]> {
     closed: list.filter((r) => !isOpen(r) && r.criterion !== VERIFY).sort((a, b) => a.number - b.number),
   };
 }
+
+export function listedRemarks(list: Remark[]): Remark[] {
+  const groups = sortRemarks(list);
+  return GROUP_ORDER.flatMap((g) => groups[g]);
+}
+
+/** The remarks' numbers as Previous and Next follow them: each has a page to reach, even one in no group. */
+export function readingOrder(list: Remark[]): number[] {
+  const listed = listedRemarks(list);
+  return [...listed, ...list.filter((r) => !listed.includes(r))].map((r) => r.number);
+}
