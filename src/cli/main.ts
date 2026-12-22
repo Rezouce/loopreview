@@ -5,7 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
+import { GROUP_ORDER, lastObjection, listedRemarks, remarkWhere, sortRemarks, userAcceptedItems, waitingFor, type RemarkGroup } from "../core/remarks.ts";
 import { labelPrefix, remarkParts } from "../core/finding-text.ts";
 import { ACCEPTED_UNPROVED, checkScore, markText, DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, isCheck, isCheckOk, checkMark, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
@@ -375,8 +375,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || verifyStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
   const shown = remarks.filter((r) => r.state !== "verified");
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
-  const groups = sortRemarks(shown);
-  const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
+  const rows = listedRemarks(shown).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${markText(r.criterion, r.score)} | ${cell(criterionName(e, r.criterion))} | ${labelPrefix(r)}${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Mark | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";

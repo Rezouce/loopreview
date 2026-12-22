@@ -189,7 +189,7 @@ export const remarkFile = (pageFile: string, n: number) => join(dirname(pageFile
 function writeRemarkPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
   const remarks = data.view.remarks;
   mkdirSync(findingsDir(pageFile), { recursive: true });
-  const ctx = { project: data.project, evaluation: data.view.evaluation, order: readingOrder(remarks), ...inlined(assets) };
+  const ctx = { project: data.project, evaluation: data.view.evaluation, remarkNumbersInOrder: readingOrder(remarks), ...inlined(assets) };
   for (const r of remarks) {
     const file = remarkFile(pageFile, r.number);
     const html = remarkPageHTML(r, ctx);

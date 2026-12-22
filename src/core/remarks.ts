@@ -234,12 +234,14 @@ export function sortRemarks(list: Remark[]): Record<RemarkGroup, Remark[]> {
   };
 }
 
-/**
- * The numbers of all the remarks in the order their pages link to each other: the Review tab's,
- * then the closed verify remarks, which it does not list.
- */
-export function readingOrder(list: Remark[]): number[] {
+/** The remarks of every group, one group after the other. */
+export function listedRemarks(list: Remark[]): Remark[] {
   const groups = sortRemarks(list);
-  const listed = GROUP_ORDER.flatMap((g) => groups[g]);
+  return GROUP_ORDER.flatMap((g) => groups[g]);
+}
+
+/** The remarks' numbers as Previous and Next follow them: each has a page to reach, even one in no group. */
+export function readingOrder(list: Remark[]): number[] {
+  const listed = listedRemarks(list);
   return [...listed, ...list.filter((r) => !listed.includes(r))].map((r) => r.number);
 }
